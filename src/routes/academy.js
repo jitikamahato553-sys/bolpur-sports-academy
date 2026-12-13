@@ -257,7 +257,7 @@ router.get("/events", async (_req, res) => {
 });
 router.post("/events", adminOnly, async (req, res) => {
   const { title, date, time = "", location = "", description = "" } = req.body || {};
-  if (!String(title || "").trim() || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(date || ""))) {
+  if (!String(title || "").trim() || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) {
     return res.status(400).json({ message: "Event name and a valid date are required" });
   }
   const event = await Event.create({ title: String(title).trim(), date, time, location, description, createdBy: idOf(req) });
