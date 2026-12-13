@@ -15,12 +15,23 @@
     <section class="panel">
       <p class="eyebrow">ACADEMY PORTAL</p>
       <h2>Welcome back</h2>
-      <p class="muted">Admin, coach and student access will use their assigned username and password.</p>
+      <p class="muted">Choose your secure sign-in area.</p>
+      <div class="login-tabs" role="group" aria-label="Login type">
+        <button type="button" id="staff-tab" class="tab active" aria-pressed="true">Coach / Student</button>
+        <button type="button" id="admin-tab" class="tab" aria-pressed="false">Admin Login</button>
+      </div>
       <form id="login-form">
-        <label for="username">Username</label><input id="username" name="username" autocomplete="username" required>
-        <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
-        <button type="submit">Sign in</button>
-        <p id="message" class="message" role="status"></p>
+        <div id="staff-fields">
+          <label for="username">Username</label><input id="username" name="username" autocomplete="username">
+          <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password">
+        </div>
+        <div id="admin-fields" hidden>
+          <label for="phone">Admin Mobile Number</label><input id="phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="15">
+          <label for="admin-password">Admin Password</label><input id="admin-password" name="adminPassword" type="password" autocomplete="current-password">
+          <label for="secret-code">Secret Code</label><input id="secret-code" name="secretCode" type="password" autocomplete="off">
+        </div>
+        <button type="submit" id="submit-button">Sign in</button>
+        <p id="message" class="message" role="status" aria-live="polite"></p>
       </form>
     </section>
     <footer>Bolpur, Birbhum • West Bengal</footer>
