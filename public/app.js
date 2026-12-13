@@ -82,6 +82,17 @@ async function openPortal() {
   $("#user-name").textContent = currentUser.name || "Academy User";
   navList.innerHTML = (menus[currentUser.role] || menus.student).map(([key,label]) => `<button type="button" class="nav-link" data-section="${key}"><span class="nav-mark"></span>${label}</button>`).join("");
   await loadSection("dashboard");
+  if (qrCode && ["student", "parent"].includes(currentUser.role)) {
+    try {
+      const checkin = await api("/academy/attendance/qr-checkin", { method: "POST", body: JSON.stringify({ code: qrCode }) });
+      history.replaceState({}, "", "/");
+      alert(checkin.message || "Attendance recorded successfully.");
+      await loadSection("attendance");
+    } catch (error) {
+      history.replaceState({}, "", "/");
+      alert(error.message);
+    }
+  }
 }
 navList.addEventListener("click", event => {
   const button = event.target.closest("[data-section]");
