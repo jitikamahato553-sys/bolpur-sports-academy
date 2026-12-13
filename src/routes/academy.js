@@ -344,7 +344,7 @@ router.get("/assessments", async (_req, res) => {
   const assessments = await Assessment.find({ active: { $ne: false } }).sort({ date: -1, createdAt: -1 }).limit(500).lean();
   res.json({ assessments });
 });
-router.post("/assessments", staffOnly, async (req, res) => {
+router.post("/assessments", adminOnly, async (req, res) => {
   const { title, sport = "Athletics", eventKey = "", metricType = "score", unit = "points", better = "higher", date, description = "" } = req.body || {};
   if (!String(title || "").trim() || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return res.status(400).json({ message: "Event name and valid date are required" });
   if (!["time", "distance", "reps", "score"].includes(metricType) || !["lower", "higher"].includes(better)) return res.status(400).json({ message: "Choose a valid performance measurement" });
@@ -367,6 +367,8 @@ router.post("/results/self", async (req, res) => {
   if (!assessment) return res.status(404).json({ message: "This event is not currently available" });
   const value = Number(metricValue);
   if (!Number.isFinite(value) || value < 0 || value > 1000000) return res.status(400).json({ message: "Enter a valid performance value" });
+  const existingSubmission = await Result.findOne({ assessment: assessmentId, student: idOf(req) }).select("_id").lean();
+  if (existingSubmission) return res.status(409).json({ message: "You have already submitted your performance for this event. Only one submission is allowed." });
   await ensureResultHistoryIndex();
   const result = await Result.create({
     assessment: assessmentId,
@@ -375,10 +377,10 @@ router.post("/results/self", async (req, res) => {
     maxScore: assessment.metricType === "score" ? 100 : Math.max(value, 1),
     metricValue: value,
     note: "Submitted by student",
-    approved: false
+    approved: true
   });
-  await notifyUser(idOf(req), "Performance submitted", `Your ${assessment.title} result is saved and waiting for admin approval.`, "info");
-  res.status(201).json({ result, pendingApproval: true });
+  await notifyUser(idOf(req), "Performance submitted", `Your ${assessment.title} result has been added to the leaderboard.`, "info");
+  res.status(201).json({ result, pendingApproval: false });
 });
 
 router.post("/results", staffOnly, async (req, res) => {
