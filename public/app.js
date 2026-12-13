@@ -303,7 +303,7 @@ pageContent.addEventListener("submit", async event => {
     } else if(action==="result") {
       await api("/academy/results",{method:"POST",body:JSON.stringify(values)}); form.reset(); alert("Result saved."); await renderResults();
     } else if(action==="student-result") {
-      const selected = form.elements.assessmentId.selectedOptions[0];
+      const selected = form.elements.assessmentId.selectedOptions?.[0] || form.elements.assessmentId;
       let raw = String(values.metricValue || "").trim();
       if (selected?.dataset.metric === "time" && selected?.dataset.unit === "sec" && raw.includes(":")) {
         const parts = raw.split(":");
@@ -476,7 +476,7 @@ async function renderStudentEvents(published, rankings) {
   const selectedId = new URLSearchParams(location.search).get("event");
   const selected = published.find(a => a._id === selectedId) || null;
   const eventCards = published.map(a => \`<button type="button" class="event-card student-event-choice" data-action="choose-student-event" data-id="\${a._id}"><div class="event-card-head"><strong>\${escapeHtml(a.title)}</strong><span>›</span></div><small>\${dateLabel(a.date)} • \${escapeHtml(a.metricType || "score")} • \${escapeHtml(a.unit || "points")}</small><span class="event-choice-cta">Open Event &amp; Submit Result</span></button>\`).join("") || '<div class="empty">এখনও Admin কোনো Event চালু করেননি। চালু হলে এখানে দেখা যাবে।</div>';
-  const ranking = selected ? rankings.find(g => g.assessmentId === selected._id || g.title === selected.title) : null;
+  const ranking = selected ? rankings.find(g => g.eventKey === (selected.eventKey || selected.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")) || g.title === selected.title) : null;
   const leaderboardRows = ranking?.leaderboard?.map(row => \`<tr><td>#\${row.rank}</td><td>\${escapeHtml(row.name)}</td><td><b>\${escapeHtml(performanceLabel(row.value, ranking.metricType, ranking.unit))}</b></td></tr>\`).join("") || "";
   const eventForm = selected ? \`<div class="panel" id="selected-event-panel"><button type="button" class="tiny-btn" data-action="back-student-events">← All Events</button><h3>\${escapeHtml(selected.title)}</h3><p class="muted">নিজের পারফরম্যান্স লিখে জমা দাও।</p><form data-form="student-result" class="form-grid">
     <input type="hidden" name="assessmentId" value="\${selected._id}">
