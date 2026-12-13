@@ -182,8 +182,11 @@ pageContent.addEventListener("submit", async event => {
   try {
     if(action==="account") {
       values.parentStudentIds=String(values.parentStudentIds||"").split(",").map(x=>x.trim()).filter(Boolean);
-      await api("/people",{method:"POST",body:JSON.stringify(values)});
-      form.reset(); alert("Account created successfully."); await renderAccounts();
+      const created=await api("/people",{method:"POST",body:JSON.stringify(values)});
+      form.reset();
+      if(created.user?.role==="student") alert("Student account created successfully.\nStudent ID / Login: "+created.user.studentId+"\nPlease save this ID.");
+      else alert("Account created successfully.");
+      await renderAccounts();
     } else if(action==="batch") {
       await api("/academy/batches",{method:"POST",body:JSON.stringify(values)}); form.reset(); await renderBatches();
     } else if(action==="attendance") {
