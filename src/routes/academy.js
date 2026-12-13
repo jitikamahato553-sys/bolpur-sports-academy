@@ -1,0 +1,298 @@
+const router = require("express").Router();
+const crypto = require("crypto");
+const QRCode = require("qrcode");
+const mongoose = require("mongoose");
+const requireAuth = require("../middleware/auth");
+const User = require("../models/User");
+const { Attendance, Batch, Fee, Payment, Notice, Assessment, Result, Notification, Settings, QrSession } = require("../models/Academy");
+
+router.use(requireAuth(["admin", "coach", "student", "parent"]));
+const adminOnly = (req, res, next) => req.user.role === "admin" ? next() : res.status(403).json({ message: "Admin access required" });
+const staffOnly = (req, res, next) => ["admin", "coach"].includes(req.user.role) ? next() : res.status(403).json({ message: "Coach or admin access required" });
+const idOf = (req) => req.user.sub;
+const isId = (value) => mongoose.isValidObjectId(value);
+const monthYear = () => { const d = new Date(); return { month: d.getMonth() + 1, year: d.getFullYear() }; };
+const safeUser = (u) => ({ id: u.id, name: u.name, username: u.username, role: u.role, phone: u.phone, batch: u.batch, studentId: u.studentId || "", guardianName: u.guardianName || "" });
+
+async function canViewStudent(req, studentId) {
+  if (req.user.role === "admin" || req.user.role === "coach") return true;
+  if (req.user.role === "student") return String(idOf(req)) === String(studentId);
+  if (req.user.role === "parent") {
+    const parent = await User.findById(idOf(req)).select("parentStudentIds");
+    return Boolean(parent && parent.parentStudentIds.some((id) => String(id) === String(studentId)));
+  }
+  return false;
+}
+async function notifyUser(recipient, title, body, type) {
+  await Notification.create({ recipient, audience: "all", title, body, type });
+}
+
+// Dashboard summary, tailored to the signed-in role.
+router.get("/dashboard", async (req, res) => {
+  try {
+    if (req.user.role === "admin") {
+      const { month, year } = monthYear();
+      const [students, coaches, batches, todayAttendance, feeRows, pendingPayments, unpaidFees] = await Promise.all([
+        User.countDocuments({ role: "student", active: true }),
+        User.countDocuments({ role: "coach", active: true }),
+        Batch.countDocuments({ active: true }),
+        Attendance.countDocuments({ date: new Date().toISOString().slice(0, 10), status: "present" }),
+        Fee.find({ month, year }).lean(),
+        Payment.countDocuments({ status: "pending" }),
+        Fee.countDocuments({ month, year, status: "unpaid" })
+      ]);
+      return res.json({ role: "admin", stats: { students, coaches, batches, presentToday: todayAttendance, feesCollected: feeRows.filter(f => f.status === "paid").reduce((s, f) => s + f.amount, 0), pendingPayments, unpaidFees } });
+    }
+    let studentIds = [];
+    if (req.user.role === "student") studentIds = [idOf(req)];
+    else if (req.user.role === "parent") {
+      const p = await User.findById(idOf(req)).select("parentStudentIds");
+      studentIds = (p?.parentStudentIds || []).map(String);
+    }
+    if (req.user.role === "coach") {
+      const [students, batches] = await Promise.all([User.countDocuments({ role: "student", active: true }), Batch.find({ coach: idOf(req), active: true }).lean()]);
+      return res.json({ role: "coach", stats: { students, batches: batches.length }, batches });
+    }
+    const [attendance, fees, notices, results] = await Promise.all([
+      Attendance.find({ student: { $in: studentIds } }).sort({ date: -1 }).limit(10).lean(),
+      Fee.find({ student: { $in: studentIds } }).sort({ year: -1, month: -1 }).limit(12).lean(),
+      Notice.find({ active: true, audience: { $in: ["all", req.user.role] } }).sort({ createdAt: -1 }).limit(10).lean(),
+      Result.find({ student: { $in: studentIds }, approved: true }).populate("assessment", "title date").sort({ createdAt: -1 }).limit(10).lean()
+    ]);
+    res.json({ role: req.user.role, studentIds, attendance, fees, notices, results });
+  } catch (error) { console.error(error); res.status(500).json({ message: "Could not load dashboard" }); }
+});
+
+// Student and coach directory management.
+router.get("/students", staffOnly, async (_req, res) => {
+  const students = await User.find({ role: "student" }).select("name username phone batch studentId guardianName active createdAt").sort({ name: 1 }).limit(1000);
+  res.json({ students });
+});
+router.get("/coaches", adminOnly, async (_req, res) => {
+  const coaches = await User.find({ role: "coach" }).select("name username phone active createdAt").sort({ name: 1 });
+  res.json({ coaches });
+});
+router.patch("/students/:id", adminOnly, async (req, res) => {
+  if (!isId(req.params.id)) return res.status(400).json({ message: "Invalid student ID" });
+  const allowed = ["name", "phone", "batch", "studentId", "guardianName", "active"];
+  const update = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => allowed.includes(k)));
+  const student = await User.findOneAndUpdate({ _id: req.params.id, role: "student" }, { $set: update }, { new: true, runValidators: true }).select("name username phone batch studentId guardianName active");
+  if (!student) return res.status(404).json({ message: "Student not found" });
+  res.json({ student });
+});
+
+// Batches.
+router.get("/batches", async (_req, res) => {
+  const batches = await Batch.find({ active: true }).populate("coach", "name").sort({ name: 1 }).lean();
+  res.json({ batches });
+});
+router.post("/batches", adminOnly, async (req, res) => {
+  const { name, sport = "", coach = null, schedule = "" } = req.body || {};
+  if (!String(name || "").trim()) return res.status(400).json({ message: "Batch name is required" });
+  if (coach && !isId(coach)) return res.status(400).json({ message: "Invalid coach ID" });
+  const batch = await Batch.create({ name, sport, coach, schedule });
+  res.status(201).json({ batch });
+});
+router.patch("/batches/:id", adminOnly, async (req, res) => {
+  if (!isId(req.params.id)) return res.status(400).json({ message: "Invalid batch ID" });
+  const allowed = ["name", "sport", "coach", "schedule", "active"];
+  const update = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => allowed.includes(k)));
+  const batch = await Batch.findByIdAndUpdate(req.params.id, { $set: update }, { new: true, runValidators: true }).populate("coach", "name");
+  if (!batch) return res.status(404).json({ message: "Batch not found" });
+  res.json({ batch });
+});
+
+// Attendance: manual register and QR sessions.
+router.get("/attendance", staffOnly, async (req, res) => {
+  const date = String(req.query.date || new Date().toISOString().slice(0, 10));
+  const filter = { date };
+  if (req.query.batch && isId(req.query.batch)) filter.batch = req.query.batch;
+  const rows = await Attendance.find(filter).populate("student", "name studentId phone batch").sort({ createdAt: -1 }).lean();
+  res.json({ attendance: rows });
+});
+router.post("/attendance", staffOnly, async (req, res) => {
+  const { studentId, date = new Date().toISOString().slice(0, 10), status = "present", batch = null, note = "" } = req.body || {};
+  if (!isId(studentId) || !["present", "absent", "late", "excused"].includes(status)) return res.status(400).json({ message: "Valid student and attendance status are required" });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ message: "Date must be YYYY-MM-DD" });
+  const student = await User.findOne({ _id: studentId, role: "student" });
+  if (!student) return res.status(404).json({ message: "Student not found" });
+  const row = await Attendance.findOneAndUpdate({ student: studentId, date }, { $set: { status, batch: batch && isId(batch) ? batch : null, note, markedBy: idOf(req), method: "manual" } }, { upsert: true, new: true, runValidators: true });
+  await notifyUser(studentId, "Attendance updated", `Your attendance for ${date} is marked ${status}.`, "attendance");
+  res.json({ attendance: row });
+});
+router.post("/attendance/qr-session", staffOnly, async (req, res) => {
+  const code = crypto.randomBytes(18).toString("hex");
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+  const session = await QrSession.create({ code, batch: req.body?.batch && isId(req.body.batch) ? req.body.batch : null, expiresAt, createdBy: idOf(req) });
+  const origin = process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || "";
+  const checkinUrl = `${origin}/?attendance=${code}`;
+  const qrDataUrl = await QRCode.toDataURL(checkinUrl || `BSA-ATTENDANCE:${code}`);
+  res.status(201).json({ code, expiresAt, qrDataUrl, checkinUrl: checkinUrl || null });
+});
+router.post("/attendance/qr-checkin", async (req, res) => {
+  if (!["student", "parent"].includes(req.user.role)) return res.status(403).json({ message: "Only student or parent accounts can check in" });
+  const { code, studentId } = req.body || {};
+  const session = await QrSession.findOne({ code, expiresAt: { $gt: new Date() } });
+  if (!session) return res.status(400).json({ message: "This attendance QR has expired or is invalid" });
+  let target = idOf(req);
+  if (req.user.role === "parent") {
+    if (!studentId || !await canViewStudent(req, studentId)) return res.status(403).json({ message: "Choose a linked student" });
+    target = studentId;
+  }
+  const student = await User.findOne({ _id: target, role: "student", active: true });
+  if (!student) return res.status(403).json({ message: "Student account required" });
+  const date = new Date().toISOString().slice(0, 10);
+  const row = await Attendance.findOneAndUpdate({ student: target, date }, { $setOnInsert: { status: "present", batch: session.batch, markedBy: "qr", method: "qr" } }, { upsert: true, new: true, runValidators: true });
+  res.json({ attendance: row, message: "Attendance recorded" });
+});
+
+// Monthly fees and UPI/QR payment verification.
+router.get("/fees", async (req, res) => {
+  let filter = {};
+  if (req.user.role === "student") filter.student = idOf(req);
+  if (req.user.role === "parent") {
+    const p = await User.findById(idOf(req)).select("parentStudentIds");
+    filter.student = { $in: p?.parentStudentIds || [] };
+  }
+  if (req.query.month) filter.month = Number(req.query.month);
+  if (req.query.year) filter.year = Number(req.query.year);
+  const fees = await Fee.find(filter).populate("student", "name studentId phone").sort({ year: -1, month: -1 }).limit(1000).lean();
+  res.json({ fees });
+});
+router.post("/fees/generate-month", adminOnly, async (req, res) => {
+  const { month, year, amount, dueDate = "" } = req.body || {};
+  if (!Number.isInteger(Number(month)) || Number(month) < 1 || Number(month) > 12 || !Number.isInteger(Number(year)) || Number(year) < 2020 || Number(amount) < 0) return res.status(400).json({ message: "Valid month, year and fee amount are required" });
+  const students = await User.find({ role: "student", active: true }).select("_id");
+  let created = 0;
+  for (const student of students) {
+    try { await Fee.create({ student: student._id, month: Number(month), year: Number(year), amount: Number(amount), dueDate }); created++; }
+    catch (error) { if (error.code !== 11000) throw error; }
+  }
+  await Notification.create({ audience: "student", title: "Monthly fee generated", body: `Monthly fee for ${month}/${year} is now available. Please check your fee section.`, type: "fee" });
+  res.json({ created, totalStudents: students.length });
+});
+router.post("/fees", adminOnly, async (req, res) => {
+  const { studentId, month, year, amount, dueDate = "" } = req.body || {};
+  if (!isId(studentId) || !Number.isInteger(Number(month)) || !Number.isInteger(Number(year)) || Number(amount) < 0) return res.status(400).json({ message: "Student, month, year and amount are required" });
+  const fee = await Fee.create({ student: studentId, month: Number(month), year: Number(year), amount: Number(amount), dueDate });
+  res.status(201).json({ fee });
+});
+router.post("/payments", async (req, res) => {
+  if (!["student", "parent"].includes(req.user.role)) return res.status(403).json({ message: "Only student or parent accounts can submit payment" });
+  const { feeId, utr, receiptUrl = "", studentId } = req.body || {};
+  if (!isId(feeId) || !String(utr || "").trim()) return res.status(400).json({ message: "Fee and UTR/transaction reference are required" });
+  const fee = await Fee.findById(feeId);
+  if (!fee || !await canViewStudent(req, fee.student)) return res.status(404).json({ message: "Fee not found for your account" });
+  if (fee.status === "paid") return res.status(409).json({ message: "This fee is already marked paid" });
+  const pending = await Payment.findOne({ fee: feeId, status: "pending" });
+  if (pending) return res.status(409).json({ message: "A payment is already awaiting admin review" });
+  const payment = await Payment.create({ fee: feeId, student: fee.student, amount: fee.amount, utr, receiptUrl });
+  await Fee.updateOne({ _id: feeId }, { $set: { status: "pending" } });
+  await Notification.create({ audience: "admin", title: "Payment submitted", body: `A payment of ₹${fee.amount} has been submitted for verification.`, type: "payment" });
+  res.status(201).json({ payment: { id: payment.id, status: payment.status, amount: payment.amount } });
+});
+router.get("/payments", adminOnly, async (_req, res) => {
+  const payments = await Payment.find().populate("student", "name studentId phone").populate("fee", "month year amount status").sort({ createdAt: -1 }).limit(500).lean();
+  res.json({ payments });
+});
+router.patch("/payments/:id/review", adminOnly, async (req, res) => {
+  if (!isId(req.params.id) || !["approved", "rejected"].includes(req.body?.status)) return res.status(400).json({ message: "Valid payment and review status required" });
+  const payment = await Payment.findOne({ _id: req.params.id, status: "pending" });
+  if (!payment) return res.status(404).json({ message: "Pending payment not found" });
+  payment.status = req.body.status;
+  payment.reviewedBy = idOf(req);
+  payment.reviewedAt = new Date();
+  payment.reviewNote = String(req.body.note || "").slice(0, 500);
+  await payment.save();
+  const fee = await Fee.findById(payment.fee);
+  if (fee) {
+    fee.status = payment.status === "approved" ? "paid" : "unpaid";
+    fee.paidAt = payment.status === "approved" ? new Date() : null;
+    await fee.save();
+  }
+  await notifyUser(payment.student, payment.status === "approved" ? "Payment approved" : "Payment needs attention", payment.status === "approved" ? "Your fee payment has been verified and marked PAID." : `Your payment was not approved. ${payment.reviewNote}`, "payment");
+  res.json({ payment, fee });
+});
+
+// Payment QR and academy settings.
+router.get("/settings", async (_req, res) => {
+  const settings = await Settings.findOne({ key: "academy" }).lean() || {};
+  res.json({ settings: { academyName: settings.academyName || "Bolpur Sports Academy", paymentQrUrl: settings.paymentQrUrl || "", upiId: settings.upiId || "", monthlyGymFee: settings.monthlyGymFee || 0, feeDueDay: settings.feeDueDay || 10, attendanceQrEnabled: settings.attendanceQrEnabled !== false } });
+});
+router.put("/settings", adminOnly, async (req, res) => {
+  const allowed = ["academyName", "paymentQrUrl", "upiId", "monthlyGymFee", "feeDueDay", "attendanceQrEnabled"];
+  const update = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => allowed.includes(k)));
+  if (update.paymentQrUrl && !/^https:\/\//i.test(update.paymentQrUrl)) return res.status(400).json({ message: "QR image must use a secure https URL" });
+  const settings = await Settings.findOneAndUpdate({ key: "academy" }, { $set: { ...update, updatedBy: idOf(req) } }, { upsert: true, new: true, runValidators: true });
+  res.json({ settings });
+});
+
+// Notices, tests/assessments, results and rankings.
+router.get("/notices", async (req, res) => {
+  const notices = await Notice.find({ active: true, audience: { $in: ["all", req.user.role] } }).sort({ createdAt: -1 }).limit(100).lean();
+  res.json({ notices });
+});
+router.post("/notices", adminOnly, async (req, res) => {
+  const { title, body, audience = "all" } = req.body || {};
+  if (!String(title || "").trim() || !String(body || "").trim()) return res.status(400).json({ message: "Notice title and message are required" });
+  const notice = await Notice.create({ title, body, audience, createdBy: idOf(req) });
+  await Notification.create({ audience, title: `New notice: ${title}`, body: String(body).slice(0, 900), type: "notice" });
+  res.status(201).json({ notice });
+});
+router.get("/assessments", async (_req, res) => {
+  const assessments = await Assessment.find().sort({ date: -1 }).limit(200).lean();
+  res.json({ assessments });
+});
+router.post("/assessments", staffOnly, async (req, res) => {
+  const { title, sport = "", date, description = "" } = req.body || {};
+  if (!String(title || "").trim() || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return res.status(400).json({ message: "Assessment title and valid date are required" });
+  const assessment = await Assessment.create({ title, sport, date, description, createdBy: idOf(req) });
+  res.status(201).json({ assessment });
+});
+router.post("/results", staffOnly, async (req, res) => {
+  const { assessmentId, studentId, score, maxScore, rank = null, note = "" } = req.body || {};
+  if (!isId(assessmentId) || !isId(studentId) || Number(score) < 0 || Number(maxScore) <= 0 || Number(score) > Number(maxScore)) return res.status(400).json({ message: "Valid assessment, student and score are required" });
+  const result = await Result.findOneAndUpdate({ assessment: assessmentId, student: studentId }, { $set: { score: Number(score), maxScore: Number(maxScore), rank: rank ? Number(rank) : null, note, approved: req.user.role === "admin" } }, { upsert: true, new: true, runValidators: true });
+  await notifyUser(studentId, "Test result updated", "A test result has been added to your academy profile.", "info");
+  res.json({ result });
+});
+router.get("/results", async (req, res) => {
+  let filter = req.user.role === "admin" || req.user.role === "coach" ? {} : { student: idOf(req) };
+  if (req.user.role === "parent") {
+    const p = await User.findById(idOf(req)).select("parentStudentIds");
+    filter = { student: { $in: p?.parentStudentIds || [] } };
+  }
+  if (req.query.assessment && isId(req.query.assessment)) filter.assessment = req.query.assessment;
+  const results = await Result.find(filter).populate("student", "name studentId").populate("assessment", "title date").sort({ score: -1 }).limit(500).lean();
+  res.json({ results });
+});
+router.patch("/results/:id/approve", adminOnly, async (req, res) => {
+  if (!isId(req.params.id)) return res.status(400).json({ message: "Invalid result ID" });
+  const result = await Result.findByIdAndUpdate(req.params.id, { $set: { approved: true } }, { new: true });
+  if (!result) return res.status(404).json({ message: "Result not found" });
+  res.json({ result });
+});
+
+// In-app notifications, including fee/payment events.
+router.get("/notifications", async (req, res) => {
+  const rows = await Notification.find({ $or: [{ recipient: idOf(req) }, { recipient: null, audience: { $in: ["all", req.user.role] } }] }).sort({ createdAt: -1 }).limit(100).lean();
+  res.json({ notifications: rows });
+});
+router.post("/notifications/:id/read", async (req, res) => {
+  if (!isId(req.params.id)) return res.status(400).json({ message: "Invalid notification ID" });
+  const row = await Notification.findOne({ _id: req.params.id, $or: [{ recipient: idOf(req) }, { recipient: null, audience: { $in: ["all", req.user.role] } }] });
+  if (!row) return res.status(404).json({ message: "Notification not found" });
+  if (!row.readBy.includes(String(idOf(req)))) row.readBy.push(String(idOf(req)));
+  await row.save();
+  res.json({ ok: true });
+});
+
+router.get("/me", async (req, res) => {
+  const user = await User.findById(idOf(req)).select("name username role phone batch studentId guardianName parentStudentIds");
+  if (!user) return res.status(404).json({ message: "Profile not found" });
+  if (req.user.role !== "parent") return res.json({ user: safeUser(user) });
+  const children = await User.find({ _id: { $in: user.parentStudentIds || [] }, role: "student" }).select("name studentId batch");
+  res.json({ user: safeUser(user), children });
+});
+
+module.exports = router;
