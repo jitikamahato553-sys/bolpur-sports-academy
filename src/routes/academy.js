@@ -331,7 +331,7 @@ router.delete("/events/:id", adminOnly, async (req, res) => {
   res.json({ success: true, eventId: event.id });
 });
 router.get("/assessments", async (_req, res) => {
-  const assessments = await Assessment.find({ active: true }).sort({ date: -1, createdAt: -1 }).limit(500).lean();
+  const assessments = await Assessment.find({ active: { $ne: false } }).sort({ date: -1, createdAt: -1 }).limit(500).lean();
   res.json({ assessments });
 });
 router.post("/assessments", staffOnly, async (req, res) => {
@@ -344,14 +344,14 @@ router.post("/assessments", staffOnly, async (req, res) => {
 // Hide only the selected test from the active event list. Its saved performance history remains.
 router.delete("/assessments/:id", adminOnly, async (req, res) => {
   if (!isId(req.params.id)) return res.status(400).json({ message: "Invalid test ID" });
-  const assessment = await Assessment.findOneAndUpdate({ _id: req.params.id, active: true }, { $set: { active: false } }, { new: true });
+  const assessment = await Assessment.findOneAndUpdate({ _id: req.params.id, active: { $ne: false } }, { $set: { active: false } }, { new: true });
   if (!assessment) return res.status(404).json({ message: "Test not found or already deleted" });
   res.json({ success: true, assessmentId: assessment.id });
 });
 router.post("/results", staffOnly, async (req, res) => {
   const { assessmentId, studentId, score, maxScore, metricValue, rank = null, note = "" } = req.body || {};
   if (!isId(assessmentId) || !isId(studentId)) return res.status(400).json({ message: "Choose a valid event and student" });
-  const assessment = await Assessment.findOne({ _id: assessmentId, active: true }).lean();
+  const assessment = await Assessment.findOne({ _id: assessmentId, active: { $ne: false } }).lean();
   if (!assessment) return res.status(404).json({ message: "Active event/test not found" });
   const value = metricValue === undefined || metricValue === "" ? Number(score) : Number(metricValue);
   if (!Number.isFinite(value) || value < 0) return res.status(400).json({ message: "Enter a valid performance value" });
