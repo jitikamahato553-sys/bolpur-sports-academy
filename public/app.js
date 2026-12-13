@@ -20,8 +20,8 @@ let attendanceCalendarMonth = new Date();
 const menus = {
   admin: [["dashboard","Home — Overview"],["accounts","Login Accounts — Create / Reset"],["students","Student List"],["attendance","Daily Attendance"],["fees","Monthly Fees"],["payments","Payment Approval"],["events","Events — Programs"],["notices","Notices — Announcements"],["results","Tests & Results"],["reports","Reports"],["settings","Payment QR & Academy Settings"],["notifications","Notifications"]],
   coach: [["dashboard","Dashboard"],["students","Students"],["batches","Batches"],["attendance","Attendance"],["results","Tests & Results"],["notices","Notices"],["notifications","Notifications"]],
-  student: [["dashboard","Dashboard"],["attendance","My Attendance"],["fees","Monthly Fees"],["notices","Notices"],["results","My Results"],["notifications","Notifications"],["profile","My Profile"]],
-  parent: [["dashboard","Dashboard"],["attendance","Child Attendance"],["fees","Monthly Fees"],["notices","Notices"],["results","Test Results"],["notifications","Notifications"],["profile","Child Profile"]]
+  student: [["dashboard","Dashboard"],["attendance","My Attendance"],["fees","Monthly Fees"],["notices","Notices"],["results","Event"],["notifications","Notifications"],["profile","My Profile"]],
+  parent: [["dashboard","Dashboard"],["attendance","Child Attendance"],["fees","Monthly Fees"],["notices","Notices"],["results","Event"],["notifications","Notifications"],["profile","Child Profile"]]
 };
 const ATHLETIC_EVENTS = [
   {key:"50m",title:"50 Meter Sprint",metric:"time",unit:"sec",better:"lower"},
@@ -47,7 +47,7 @@ const ATHLETIC_EVENTS = [
   {key:"shuttle-run",title:"Shuttle Run",metric:"time",unit:"sec",better:"lower"},
   {key:"custom",title:"Custom Event",metric:"score",unit:"points",better:"higher"}
 ];
-const titles = {dashboard:"Academy Overview",accounts:"Create / Manage Login Accounts",students:"Student List",coaches:"Coaches",batches:"Batches",attendance:"Daily Attendance",fees:"Monthly Gym Fees",payments:"Payment Approval",events:"Academy Events & Programs",settings:"Payment QR & Academy Settings",notices:"Notices & Announcements",results:"Tests & Results",reports:"Reports & Analytics",notifications:"Notifications",profile:"My Profile"};
+const titles = {dashboard:"Academy Overview",accounts:"Create / Manage Login Accounts",students:"Student List",coaches:"Coaches",batches:"Batches",attendance:"Daily Attendance",fees:"Monthly Gym Fees",payments:"Payment Approval",events:"Academy Events & Programs",settings:"Payment QR & Academy Settings",notices:"Notices & Announcements",results:"Event",reports:"Reports & Analytics",notifications:"Notifications",profile:"My Profile"};
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -161,9 +161,10 @@ function renderMobileDock() {
     {key:'more',label:'More',icon:'•••',items:[['notifications','Notifications']]}
   ] : [
     {key:'home',label:'Home',icon:'⌂',section:'dashboard'},
+    {key:'event',label:'Event',icon:'🏃',section:'results'},
     {key:'attendance',label:'Attendance',icon:'▦',section:'attendance'},
     {key:'payments',label:'Payments',icon:'₹',section:'fees'},
-    {key:'more',label:'More',icon:'•••',items:[['notices','Notices'],['results','Results'],['notifications','Notifications'],['profile','My Profile']]}
+    {key:'options',label:'Options',icon:'BSA',items:[['notices','Notices'],['notifications','Notifications'],['profile','My Profile']]}
   ];
   dock.hidden = false;
   dock.innerHTML = groups.map(g => '<button type="button" class="dock-item" data-dock="'+g.key+'"><span class="dock-icon">'+g.icon+'</span><span>'+g.label+'</span></button>').join('');
@@ -217,7 +218,13 @@ pageContent.addEventListener("click", async event => {
   const action=event.target.closest("[data-action]");
   if(!action) return;
   try {
-    if(action.dataset.action==="download-backup") {
+    if(action.dataset.action==="choose-student-event") {
+      const url = new URL(location.href); url.searchParams.set("event", action.dataset.id); history.pushState({}, "", url); await renderResults();
+    } else if(action.dataset.action==="back-student-events") {
+      const url = new URL(location.href); url.searchParams.delete("event"); history.pushState({}, "", url); await renderResults();
+    } else if(action.dataset.action==="scroll-event-top") {
+      document.getElementById("event-top10")?.scrollIntoView({behavior:"smooth",block:"start"});
+    } else if(action.dataset.action==="download-backup") {
       const backup=await api("/academy/backup/export");
       const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});
       const url=URL.createObjectURL(blob);
@@ -296,7 +303,7 @@ pageContent.addEventListener("submit", async event => {
     } else if(action==="result") {
       await api("/academy/results",{method:"POST",body:JSON.stringify(values)}); form.reset(); alert("Result saved."); await renderResults();
     } else if(action==="student-result") {
-      const selected = form.elements.assessmentId.selectedOptions[0];
+      const selected = form.elements.assessmentId.selectedOptions?.[0] || form.elements.assessmentId;
       let raw = String(values.metricValue || "").trim();
       if (selected?.dataset.metric === "time" && selected?.dataset.unit === "sec" && raw.includes(":")) {
         const parts = raw.split(":");
@@ -464,14 +471,29 @@ async function renderNotices() {
   const cards = d.notices.map(n => `<article class="notice-card"><div class="notice-card-top"><span class="notice-symbol">!</span><small>${dateLabel(n.createdAt)}</small></div><strong>${escapeHtml(n.title)}</strong><p>${escapeHtml(n.body)}</p><span class="notice-card-foot">ACADEMY UPDATE <b>›</b></span></article>`).join('') || '<div class="empty">No notices published</div>';
   pageContent.innerHTML = form + `<div class="panel"><h3>Academy notices</h3><div class="notice-card-list">${cards}</div></div>`;
 }
+
+async function renderStudentEvents(published, rankings) {
+  const selectedId = new URLSearchParams(location.search).get("event");
+  const selected = published.find(a => a._id === selectedId) || null;
+  const eventCards = published.map(a => `<button type="button" class="event-card student-event-choice" data-action="choose-student-event" data-id="${a._id}"><div class="event-card-head"><strong>${escapeHtml(a.title)}</strong><span>›</span></div><small>${dateLabel(a.date)} • ${escapeHtml(a.metricType || "score")} • ${escapeHtml(a.unit || "points")}</small><span class="event-choice-cta">Open Event &amp; Submit Result</span></button>`).join("") || '<div class="empty">এখনও Admin কোনো Event চালু করেননি। চালু হলে এখানে দেখা যাবে।</div>';
+  const ranking = selected ? rankings.find(g => g.eventKey === (selected.eventKey || selected.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")) || g.title === selected.title) : null;
+  const leaderboardRows = ranking?.leaderboard?.map(row => `<tr><td>#${row.rank}</td><td>${escapeHtml(row.name)}</td><td><b>${escapeHtml(performanceLabel(row.value, ranking.metricType, ranking.unit))}</b></td></tr>`).join("") || "";
+  const eventForm = selected ? `<div class="panel" id="selected-event-panel"><button type="button" class="tiny-btn" data-action="back-student-events">← All Events</button><h3>${escapeHtml(selected.title)}</h3><p class="muted">নিজের পারফরম্যান্স লিখে জমা দাও।</p><form data-form="student-result" class="form-grid">
+    <input type="hidden" name="assessmentId" value="${selected._id}">
+    <label class="wide" id="student-performance-label">Your performance (${escapeHtml(selected.unit || "points")})<input name="metricValue" id="student-performance-value" type="text" inputmode="decimal" required placeholder="${selected.metricType === "time" && selected.unit === "sec" ? "যেমন 6:25" : "নিজের ফল লিখুন"}"><small class="muted" id="student-performance-hint">${selected.metricType === "time" && selected.unit === "sec" ? "সময় মিনিট:সেকেন্ড হিসেবে লিখুন, যেমন 6:25।" : "নিজের পারফরম্যান্সের মান লিখুন।"}</small></label>
+    <button class="primary wide" type="submit">Submit Result</button></form><p class="hint">Admin অনুমোদন করার পর ফল Top 10-এ দেখা যাবে।</p></div>
+    <div class="panel" id="event-top10"><div class="ranking-card-head"><strong>${escapeHtml(selected.title)} — Top 10</strong><span>BSA 🏆</span></div>${table(["Rank","Student","Best Performance"], leaderboardRows, "এই Event-এর Top 10 এখনো তৈরি হয়নি। Admin অনুমোদিত ফল যোগ হলে এখানে দেখা যাবে।")}</div>` : "";
+  pageContent.innerHTML = `<div class="panel"><div class="side-brand"><div class="crest">BSA</div><div><strong>Bolpur Sports Academy</strong><small>EVENTS &amp; PERFORMANCE</small></div></div><h3>আমার Event</h3><p class="muted">Admin যে Event চালু করবেন, শুধু সেই Event-গুলো এখানে দেখাবে। Event-এ ক্লিক করে নিজের Result জমা দাও এবং সেই Event-এর Top 10 দেখো।</p><div class="event-card-list">${eventCards}</div></div>${eventForm}${selected ? '<div class="event-footer"><span class="crest">BSA</span><strong>Bolpur Sports Academy</strong><button type="button" class="tiny-btn" data-action="scroll-event-top">🏆 Top 10</button></div>' : ""}`;
+}
+
 async function renderResults() {
   const isStaff = currentUser.role === "admin" || currentUser.role === "coach";
   const isAdmin = currentUser.role === "admin";
   const [assessments, results, students, rankings] = await Promise.all([
-    api("/academy/assessments"), api("/academy/results"),
-    isStaff ? getStudents() : Promise.resolve([]),
-    api("/academy/event-rankings")
+    api("/academy/assessments"), isStaff || currentUser.role === "parent" ? api("/academy/results") : Promise.resolve({results:[]}),
+    isStaff ? getStudents() : Promise.resolve([]), api("/academy/event-rankings")
   ]);
+  if (currentUser.role === "student") { return renderStudentEvents(assessments.assessments || [], rankings.rankings || []); }
   const eventOptions = ATHLETIC_EVENTS.filter(e => e.key !== "custom").map(e => `<option value="${e.key}" data-title="${e.title}" data-metric="${e.metric}" data-unit="${e.unit}" data-better="${e.better}">${e.title}</option>`).join("");
   let form = "";
   if (isStaff) {
