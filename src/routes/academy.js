@@ -15,6 +15,16 @@ const staffOnly = (req, res, next) => ["admin", "coach"].includes(req.user.role)
 const idOf = (req) => req.user.sub;
 const isId = (value) => mongoose.isValidObjectId(value);
 const monthYear = () => { const d = new Date(); return { month: d.getMonth() + 1, year: d.getFullYear() }; };
+let resultHistoryIndexMigration;
+async function ensureResultHistoryIndex() {
+  if (!resultHistoryIndexMigration) {
+    resultHistoryIndexMigration = Result.collection.dropIndex("assessment_1_student_1").catch((error) => {
+      if (![26, 27].includes(error.code)) throw error;
+    });
+  }
+  await resultHistoryIndexMigration;
+}
+
 const safeUser = (u) => ({ id: u.id, name: u.name, username: u.username, role: u.role, phone: u.phone, batch: u.batch, studentId: u.studentId || "", guardianName: u.guardianName || "" });
 
 async function canViewStudent(req, studentId) {
@@ -357,11 +367,17 @@ router.post("/results", staffOnly, async (req, res) => {
   if (!Number.isFinite(value) || value < 0) return res.status(400).json({ message: "Enter a valid performance value" });
   const maximum = Number(maxScore || 100);
   if (assessment.metricType === "score" && (!Number.isFinite(maximum) || maximum <= 0 || value > maximum)) return res.status(400).json({ message: "Score must be within the maximum score" });
-  const result = await Result.findOneAndUpdate(
-    { assessment: assessmentId, student: studentId },
-    { $set: { score: value, maxScore: assessment.metricType === "score" ? maximum : Math.max(value, 1), metricValue: value, rank: rank ? Number(rank) : null, note, approved: req.user.role === "admin" } },
-    { upsert: true, new: true, runValidators: true }
-  );
+  await ensureResultHistoryIndex();
+  const result = await Result.create({
+    assessment: assessmentId,
+    student: studentId,
+    score: value,
+    maxScore: assessment.metricType === "score" ? maximum : Math.max(value, 1),
+    metricValue: value,
+    rank: rank ? Number(rank) : null,
+    note,
+    approved: req.user.role === "admin"
+  });
   await notifyUser(studentId, "Performance updated", `Your ${assessment.title} performance has been saved.`, "info");
   res.json({ result });
 });
