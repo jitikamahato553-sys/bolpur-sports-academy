@@ -220,6 +220,7 @@ router.patch("/payments/:id/review", adminOnly, async (req, res) => {
   await notifyUser(payment.student, payment.status === "approved" ? "Payment approved" : "Payment needs attention", payment.status === "approved" ? "Your fee payment has been verified and marked PAID." : `Your payment was not approved. ${payment.reviewNote}`, "payment");
   const guardians = await User.find({ role: "parent", parentStudentIds: payment.student }).select("_id");
   await Promise.all(guardians.map(parent => notifyUser(parent._id, payment.status === "approved" ? "Child fee paid" : "Child payment needs attention", payment.status === "approved" ? "Your child monthly fee payment was verified and marked PAID." : `Your child payment was not approved. ${payment.reviewNote}`, "payment")));
+  if (payment.status === "approved") { const student = await User.findById(payment.student).select("name studentId"); await Notification.create({ audience: "admin", title: "Monthly fee marked PAID", body: `${student?.name || "A student"} (${student?.studentId || "Student"}) paid ₹${payment.amount} for the monthly fee.`, type: "payment" }); }
   res.json({ payment, fee });
 });
 
@@ -264,6 +265,20 @@ router.post("/results", staffOnly, async (req, res) => {
   const result = await Result.findOneAndUpdate({ assessment: assessmentId, student: studentId }, { $set: { score: Number(score), maxScore: Number(maxScore), rank: rank ? Number(rank) : null, note, approved: req.user.role === "admin" } }, { upsert: true, new: true, runValidators: true });
   await notifyUser(studentId, "Test result updated", "A test result has been added to your academy profile.", "info");
   res.json({ result });
+});
+router.get("/leaderboard", async (req, res) => {
+  if (req.user.role !== "admin" && req.user.role !== "coach") return res.status(403).json({ message: "Leaderboard is available to academy staff only" });
+  const rows = await Result.aggregate([
+    { $match: { approved: true } },
+    { $addFields: { percentage: { $multiply: [{ $divide: ["$score", "$maxScore"] }, 100] } } },
+    { $group: { _id: "$student", averagePercent: { $avg: "$percentage" }, tests: { $sum: 1 } } },
+    { $sort: { averagePercent: -1, tests: -1 } },
+    { $limit: 10 },
+    { $lookup: { from: "users", localField: "_id", foreignField: "_id", as: "student" } },
+    { $unwind: "$student" },
+    { $project: { _id: 0, studentId: "$student.studentId", name: "$student.name", averagePercent: { $round: ["$averagePercent", 1] }, tests: 1 } }
+  ]);
+  res.json({ leaderboard: rows.map((row, index) => ({ rank: index + 1, ...row })) });
 });
 router.get("/results", async (req, res) => {
   let filter = req.user.role === "admin" || req.user.role === "coach" ? {} : { student: idOf(req) };
