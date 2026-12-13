@@ -1,35 +1,28 @@
 # Bolpur Sports Academy
 
-Bolpur Sports Academy Management System — project foundation.
+A private starter for the Bolpur Sports Academy management system.
 
-## প্রথমে কী আছে
-- Express backend starter
-- MongoDB connection placeholder
-- Helmet security headers and basic rate limiting
-- Responsive Bengali landing page
-- PWA manifest and starter service worker
-- `/api/health` health-check endpoint
+## Included in this package
+- Express API and MongoDB connection
+- Role-aware user model (`admin`, `coach`, `student`)
+- Password hashing, JWT login, login/API rate limiting
+- Admin-only account listing and coach/student account creation endpoints
+- Cloudinary environment placeholders
+- Mobile-friendly PWA shell and login screen
 
-## GitHub-এ Upload করার নিয়ম
-1. ZIP extract করে `bolpur-sports-academy` folder খুলুন।
-2. GitHub repository খুলুন: `bolpur-sports-academy`
-3. **Add file → Upload files** নির্বাচন করুন।
-4. ZIP ফাইলটি নয়, extract করা folder-এর ভেতরের সব file/folder upload করুন।
-5. Commit changes দিন।
+## Important current limitations
+- This is the foundation, not the complete academy system.
+- No admin account is seeded automatically. A secure first-admin setup flow must be added before login can be used.
+- Attendance, batches, notices, QR payments, tests, leaderboards, parent access, push notifications and reports are not implemented yet.
+- The starter uses a browser-tab session token for demonstration. Before public launch, move authentication to secure HttpOnly cookies and complete security review.
+- Cloudinary credentials are placeholders; upload routes are not enabled yet.
 
-## পরবর্তী ধাপ
-- Render-এ deploy করার আগে configuration ও security review হবে।
-- MongoDB connection string শুধু Render Environment Variables বা local `.env`-এ রাখবেন।
-- `.env` কখনও GitHub-এ upload করবেন না।
-- Admin authentication, student/coach roles এবং database models পরের ধাপে যোগ হবে।
+## Setup
+1. Use Node.js 20 or later.
+2. Copy `.env.example` to `.env` on your own computer.
+3. Fill in `MONGODB_URI` and a random `JWT_SECRET` of at least 32 characters.
+4. Install dependencies with `npm install`.
+5. Start with `npm start`.
+6. Open `http://localhost:10000`.
 
-## Local run (ঐচ্ছিক)
-Node.js 20+ ইনস্টল থাকলে:
-```bash
-npm install
-cp .env.example .env
-npm start
-```
-তারপর `http://localhost:3000` খুলুন।
-
-**গুরুত্বপূর্ণ:** এটি প্রাথমিক starter, production-ready academy system নয়। এখনো কোনো real login, payment processing বা student data feature নেই।
+Never upload `.env` to GitHub. Add secrets later in Render's Environment settings, only after reviewing the configuration.

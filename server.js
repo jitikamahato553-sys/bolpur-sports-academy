@@ -1,75 +1,42 @@
 require("dotenv").config();
-
 const express = require("express");
 const helmet = require("helmet");
 const cors = require("cors");
 const rateLimit = require("express-rate-limit");
-const mongoose = require("mongoose");
 const path = require("path");
+const connectDatabase = require("./src/config/database");
+const authRoutes = require("./src/routes/auth");
+const peopleRoutes = require("./src/routes/people");
 
 const app = express();
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = process.env.PORT || 10000;
 
 app.disable("x-powered-by");
-app.use(helmet({
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      scriptSrc: ["'self'"],
-      styleSrc: ["'self'"],
-      imgSrc: ["'self'", "data:", "https:"],
-      connectSrc: ["'self'"],
-      objectSrc: ["'none'"],
-      upgradeInsecureRequests: []
-    }
-  }
-}));
-app.use(cors());
+app.use(helmet({ contentSecurityPolicy: false }));
+app.use(cors({ origin: process.env.CLIENT_ORIGIN ? process.env.CLIENT_ORIGIN.split(",") : true }));
 app.use(express.json({ limit: "1mb" }));
-app.use(express.urlencoded({ extended: false, limit: "1mb" }));
-app.use(rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 200,
-  standardHeaders: "draft-7",
-  legacyHeaders: false
-}));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+app.use("/api", rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: "draft-7", legacyHeaders: false }));
 
-app.get("/api/health", (_req, res) => {
-  res.json({
-    status: "ok",
-    application: "Bolpur Sports Academy",
-    database: mongoose.connection.readyState === 1 ? "connected" : "not-connected"
-  });
-});
-
+app.get("/api/health", (_req, res) => res.json({ ok: true, service: "Bolpur Sports Academy API" }));
+app.use("/api/auth", authRoutes);
+app.use("/api/people", peopleRoutes);
 app.use(express.static(path.join(__dirname, "public")));
-
-app.get("*", (_req, res) => {
-  res.sendFile(path.join(__dirname, "public", "index.html"));
-});
-
-app.use((err, _req, res, _next) => {
-  console.error("Application error:", err.message);
-  res.status(500).json({ error: "Internal server error" });
-});
+app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
 async function start() {
-  if (process.env.MONGODB_URI) {
-    try {
-      await mongoose.connect(process.env.MONGODB_URI);
-      console.log("MongoDB connected");
-    } catch (error) {
-      console.error("MongoDB connection failed:", error.message);
-      process.exitCode = 1;
-      return;
-    }
-  } else {
-    console.log("MONGODB_URI not set; starting without database connection.");
+  if (!process.env.MONGODB_URI) {
+    console.error("Missing MONGODB_URI. Add it to your environment before starting the app.");
+    process.exit(1);
   }
-
-  app.listen(PORT, () => {
-    console.log(`Bolpur Sports Academy running on port ${PORT}`);
-  });
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    console.error("JWT_SECRET must be set and at least 32 characters long.");
+    process.exit(1);
+  }
+  await connectDatabase();
+  app.listen(PORT, () => console.log(`Bolpur Sports Academy running on port ${PORT}`));
 }
-
-start();
+start().catch((error) => {
+  console.error("Startup failed:", error.message);
+  process.exit(1);
+});
