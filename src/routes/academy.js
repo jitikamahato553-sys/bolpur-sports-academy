@@ -358,6 +358,29 @@ router.delete("/assessments/:id", adminOnly, async (req, res) => {
   if (!assessment) return res.status(404).json({ message: "Test not found or already deleted" });
   res.json({ success: true, assessmentId: assessment.id });
 });
+// Students may submit a performance only for their own account and an active event published by staff.
+router.post("/results/self", async (req, res) => {
+  if (req.user.role !== "student") return res.status(403).json({ message: "Student account required" });
+  const { assessmentId, metricValue } = req.body || {};
+  if (!isId(assessmentId)) return res.status(400).json({ message: "Choose an available event" });
+  const assessment = await Assessment.findOne({ _id: assessmentId, active: { $ne: false } }).lean();
+  if (!assessment) return res.status(404).json({ message: "This event is not currently available" });
+  const value = Number(metricValue);
+  if (!Number.isFinite(value) || value < 0 || value > 1000000) return res.status(400).json({ message: "Enter a valid performance value" });
+  await ensureResultHistoryIndex();
+  const result = await Result.create({
+    assessment: assessmentId,
+    student: idOf(req),
+    score: value,
+    maxScore: assessment.metricType === "score" ? 100 : Math.max(value, 1),
+    metricValue: value,
+    note: "Submitted by student",
+    approved: false
+  });
+  await notifyUser(idOf(req), "Performance submitted", `Your ${assessment.title} result is saved and waiting for admin approval.`, "info");
+  res.status(201).json({ result, pendingApproval: true });
+});
+
 router.post("/results", staffOnly, async (req, res) => {
   const { assessmentId, studentId, score, maxScore, metricValue, rank = null, note = "" } = req.body || {};
   if (!isId(assessmentId) || !isId(studentId)) return res.status(400).json({ message: "Choose a valid event and student" });
