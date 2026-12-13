@@ -29,7 +29,10 @@ function createToken(user) {
   );
 }
 function finishLogin(res, user) {
-  res.cookie("bsa_session", createToken(user), cookieOptions());
+  // Admin and academy-member sessions must never overwrite one another.
+  res.clearCookie("bsa_session", cookieOptions());
+  const cookieName = user.role === "admin" ? "bsa_admin_session" : "bsa_member_session";
+  res.cookie(cookieName, createToken(user), cookieOptions());
   res.json({ user: { id: user.id, name: user.name, username: user.username, role: user.role } });
 }
 
@@ -71,7 +74,10 @@ router.post("/admin-login", loginLimit, async (req, res) => {
   }
 });
 
-router.post("/logout", (_req, res) => {
+router.post("/logout", (req, res) => {
+  const portalRole = req.get("X-Portal-Role");
+  if (portalRole === "admin") res.clearCookie("bsa_admin_session", cookieOptions());
+  else res.clearCookie("bsa_member_session", cookieOptions());
   res.clearCookie("bsa_session", cookieOptions());
   res.json({ ok: true });
 });
