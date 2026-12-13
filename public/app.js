@@ -225,7 +225,7 @@ async function renderAttendance() {
 async function renderFees() {
   const [d,settings]=await Promise.all([api("/academy/fees"),api("/academy/settings")]);
   const admin=currentUser.role==="admin";
-  const feeRows=d.fees.map(f=>`<tr><td>${escapeHtml(f.student?.name||"My account")}</td><td>${String(f.month).padStart(2,"0")}/${f.year}</td><td>${money(f.amount)}</td><td><span class="status ${escapeHtml(f.status)}">${escapeHtml(f.status)}</span></td><td>${f.status==="unpaid"||f.status==="pending"?admin?"Awaiting payment":"<button class='tiny-btn' data-pay='${f._id}'>Submit payment</button>":"Paid"}</td></tr>`);
+  const feeRows=d.fees.map(f=>`<tr><td>${escapeHtml(f.student?.name||"My account")}</td><td>${String(f.month).padStart(2,"0")}/${f.year}</td><td>${money(f.amount)}</td><td><span class="status ${escapeHtml(f.status)}">${escapeHtml(f.status)}</span></td><td>${f.status==="unpaid"?(admin?"Unpaid":"<button class=\"tiny-btn\" data-pay=\"${f._id}\">Submit payment</button>"):f.status==="pending"?"Awaiting verification":"Paid"}</td></tr>`);
   const generate=admin?`<div class="panel"><h3>Generate monthly fee for all students</h3><form data-form="fee-generate" class="form-grid"><label>Month<input name="month" type="number" min="1" max="12" value="${new Date().getMonth()+1}" required></label><label>Year<input name="year" type="number" value="${new Date().getFullYear()}" required></label><label>Fee amount (₹)<input name="amount" type="number" min="0" step="1" value="${settings.settings.monthlyGymFee||0}" required></label><label>Due date<input name="dueDate" type="date"></label><button class="primary wide" type="submit">Generate fees</button></form></div>`:"";
   const qr=settings.settings.paymentQrUrl?`<div class="pay-qr"><img src="${escapeHtml(settings.settings.paymentQrUrl)}" alt="Academy payment QR"><div><strong>Academy payment QR</strong><p>${escapeHtml(settings.settings.upiId||"Scan to pay")}</p><small>After payment, submit your UTR/reference number for verification.</small></div></div>`:"<div class='hint'>Payment QR has not been added by the academy yet.</div>";
   pageContent.innerHTML=generate+`<div class="panel"><h3>Monthly fee status</h3>${qr}${table(["Student","Month","Amount","Status","Action"],feeRows)}</div>`;
@@ -235,7 +235,8 @@ pageContent.addEventListener("click",async event=>{
   const feeId=pay.dataset.pay;
   const utr=prompt("Enter UTR / transaction reference number:");
   if(!utr)return;
-  try{await api("/academy/payments",{method:"POST",body:JSON.stringify({feeId,utr})});alert("Payment sent for verification.");await renderFees();}catch(e){showError(e);}
+  const receiptUrl=prompt("Optional receipt screenshot URL (leave blank if none):")||"";
+  try{await api("/academy/payments",{method:"POST",body:JSON.stringify({feeId,utr,receiptUrl})});alert("Payment sent for verification.");await renderFees();}catch(e){showError(e);}
 });
 async function renderPayments() {
   const d=await api("/academy/payments");
