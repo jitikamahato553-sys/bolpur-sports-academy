@@ -6,7 +6,7 @@ const cloudinary = require("cloudinary").v2;
 const mongoose = require("mongoose");
 const requireAuth = require("../middleware/auth");
 const User = require("../models/User");
-const { Attendance, Batch, Fee, Payment, Notice, Assessment, Result, Notification, Settings, QrSession } = require("../models/Academy");
+const { Attendance, Batch, Fee, Payment, Notice, Event, Assessment, Result, Notification, Settings, QrSession } = require("../models/Academy");
 
 router.use(requireAuth(["admin", "coach", "student", "parent"]));
 const qrUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 }, fileFilter: (_req, file, cb) => cb(null, ["image/png", "image/jpeg", "image/webp"].includes(file.mimetype)) });
@@ -250,6 +250,20 @@ router.post("/notices", adminOnly, async (req, res) => {
   await Notification.create({ audience, title: `New notice: ${title}`, body: String(body).slice(0, 900), type: "notice" });
   res.status(201).json({ notice });
 });
+// Academy events and programs.
+router.get("/events", async (_req, res) => {
+  const events = await Event.find({ active: true }).sort({ date: 1, createdAt: -1 }).limit(300).lean();
+  res.json({ events });
+});
+router.post("/events", adminOnly, async (req, res) => {
+  const { title, date, time = "", location = "", description = "" } = req.body || {};
+  if (!String(title || "").trim() || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(date || ""))) {
+    return res.status(400).json({ message: "Event name and a valid date are required" });
+  }
+  const event = await Event.create({ title: String(title).trim(), date, time, location, description, createdBy: idOf(req) });
+  await Notification.create({ audience: "all", title: "New academy event", body: `${event.title} — ${event.date}${event.time ? " at " + event.time : ""}. ${event.location || ""}`, type: "info" });
+  res.status(201).json({ event });
+});
 router.get("/assessments", async (_req, res) => {
   const assessments = await Assessment.find().sort({ date: -1 }).limit(200).lean();
   res.json({ assessments });
@@ -362,13 +376,13 @@ router.get("/reports/summary", adminOnly, async (req, res) => {
 
 router.get("/backup/export", adminOnly, async (_req, res) => {
   try {
-    const [users, attendance, batches, fees, payments, notices, assessments, results, notifications, settings] = await Promise.all([
+    const [users, attendance, batches, fees, payments, notices, events, assessments, results, notifications, settings] = await Promise.all([
       User.find().select("-passwordHash").lean(), Attendance.find().lean(), Batch.find().lean(),
-      Fee.find().lean(), Payment.find().lean(), Notice.find().lean(), Assessment.find().lean(),
+      Fee.find().lean(), Payment.find().lean(), Notice.find().lean(), Event.find().lean(), Assessment.find().lean(),
       Result.find().lean(), Notification.find().lean(), Settings.find().lean()
     ]);
     res.setHeader("Content-Disposition", `attachment; filename="bolpur-academy-backup-${new Date().toISOString().slice(0,10)}.json"`);
-    res.json({ exportedAt: new Date().toISOString(), warning: "User password hashes are intentionally excluded. Keep this backup private.", collections: { users, attendance, batches, fees, payments, notices, assessments, results, notifications, settings } });
+    res.json({ exportedAt: new Date().toISOString(), warning: "User password hashes are intentionally excluded. Keep this backup private.", collections: { users, attendance, batches, fees, payments, notices, events, assessments, results, notifications, settings } });
   } catch (error) {
     console.error("Backup export error:", error.message);
     res.status(500).json({ message: "Could not create academy backup" });
