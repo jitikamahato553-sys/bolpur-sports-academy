@@ -126,6 +126,8 @@ router.post("/attendance", staffOnly, async (req, res) => {
   res.json({ attendance: row });
 });
 router.post("/attendance/qr-session", staffOnly, async (req, res) => {
+  const settings = await Settings.findOne({ key: "academy" }).lean();
+  if (settings?.attendanceQrEnabled === false) return res.status(403).json({ message: "QR attendance is disabled in academy settings" });
   const code = crypto.randomBytes(18).toString("hex");
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
   const session = await QrSession.create({ code, batch: req.body?.batch && isId(req.body.batch) ? req.body.batch : null, expiresAt, createdBy: idOf(req) });
@@ -351,6 +353,22 @@ router.get("/reports/summary", adminOnly, async (req, res) => {
     User.countDocuments({ role: "student", active: true })
   ]);
   res.json({ from, to, activeStudents: students, attendance, fees, payments });
+});
+
+
+router.get("/backup/export", adminOnly, async (_req, res) => {
+  try {
+    const [users, attendance, batches, fees, payments, notices, assessments, results, notifications, settings] = await Promise.all([
+      User.find().select("-passwordHash").lean(), Attendance.find().lean(), Batch.find().lean(),
+      Fee.find().lean(), Payment.find().lean(), Notice.find().lean(), Assessment.find().lean(),
+      Result.find().lean(), Notification.find().lean(), Settings.find().lean()
+    ]);
+    res.setHeader("Content-Disposition", `attachment; filename="bolpur-academy-backup-${new Date().toISOString().slice(0,10)}.json"`);
+    res.json({ exportedAt: new Date().toISOString(), warning: "User password hashes are intentionally excluded. Keep this backup private.", collections: { users, attendance, batches, fees, payments, notices, assessments, results, notifications, settings } });
+  } catch (error) {
+    console.error("Backup export error:", error.message);
+    res.status(500).json({ message: "Could not create academy backup" });
+  }
 });
 
 module.exports = router;
