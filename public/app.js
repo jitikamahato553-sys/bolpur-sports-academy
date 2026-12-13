@@ -15,6 +15,7 @@ let currentUser = null;
 let activeSection = "dashboard";
 let cachedStudents = [];
 let cachedBatches = [];
+let attendanceCalendarMonth = new Date();
 
 const menus = {
   admin: [["dashboard","Home — Overview"],["accounts","Login Accounts — Create / Reset"],["students","Student List"],["attendance","Daily Attendance"],["fees","Monthly Fees"],["payments","Payment Approval"],["events","Events — Programs"],["notices","Notices — Announcements"],["results","Tests & Results"],["reports","Reports"],["settings","Payment QR & Academy Settings"],["notifications","Notifications"]],
@@ -142,6 +143,7 @@ async function renderDashboard() {
 }
 pageContent.addEventListener("click", async event => {
   const go=event.target.closest("[data-go]"); if(go) return loadSection(go.dataset.go);
+  const calendarNav=event.target.closest("[data-calendar-nav]"); if(calendarNav){attendanceCalendarMonth.setMonth(attendanceCalendarMonth.getMonth()+Number(calendarNav.dataset.calendarNav));return renderAttendance();}
   const action=event.target.closest("[data-action]");
   if(!action) return;
   try {
@@ -274,10 +276,46 @@ async function renderBatches() {
   const form=currentUser.role==="admin"?`<div class="panel"><h3>Create batch</h3><form data-form="batch" class="form-grid"><label>Batch name<input name="name" required></label><label>Sport / Activity<input name="sport" placeholder="Football, Gym, Karate…"></label><label>Coach<select name="coach"><option value="">Not assigned</option>${coaches.map(c=>`<option value="${c._id}">${escapeHtml(c.name)}</option>`).join("")}</select></label><label>Schedule<input name="schedule" placeholder="Mon-Wed-Fri, 5 PM"></label><button class="primary wide" type="submit">Save</button></form></div>`:"";
   pageContent.innerHTML=form+`<div class="panel"><h3>Active batches</h3>${table(["Batch","Sport","Coach","Schedule"],batches.map(b=>`<tr><td>${escapeHtml(b.name)}</td><td>${escapeHtml(b.sport||"—")}</td><td>${escapeHtml(b.coach?.name||"—")}</td><td>${escapeHtml(b.schedule||"—")}</td></tr>`))}</div>`;
 }
+function attendanceCalendarHtml(records) {
+  const month = new Date(attendanceCalendarMonth.getFullYear(), attendanceCalendarMonth.getMonth(), 1);
+  const year = month.getFullYear(), monthIndex = month.getMonth();
+  const firstDay = new Date(year, monthIndex, 1).getDay();
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const byDate = new Map(records.map(record => [record.date, record]));
+  const cells = [];
+  for (let i = 0; i < firstDay; i++) cells.push('<span class="calendar-empty"></span>');
+  for (let day = 1; day <= daysInMonth; day++) {
+    const date = year + "-" + String(monthIndex + 1).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+    const record = byDate.get(date);
+    const status = record?.status || "";
+    const label = status ? status[0].toUpperCase() + status.slice(1) : "Not marked";
+    cells.push(`<span class="calendar-day ${status ? "is-" + escapeHtml(status) : ""}" title="${date} • ${label}">${day}</span>`);
+  }
+  return `<div class="attendance-calendar">
+    <div class="calendar-head"><button type="button" class="tiny-btn" data-calendar-nav="-1" aria-label="Previous month">‹</button><strong>${month.toLocaleDateString("en-IN", {month:"long", year:"numeric"})}</strong><button type="button" class="tiny-btn" data-calendar-nav="1" aria-label="Next month">›</button></div>
+    <div class="calendar-grid calendar-weekdays">${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(day => `<span>${day}</span>`).join("")}</div>
+    <div class="calendar-grid">${cells.join("")}</div>
+    <div class="calendar-legend"><span><i class="legend-present"></i>Present</span><span><i class="legend-absent"></i>Absent</span><span><i class="legend-late"></i>Late</span><span><i class="legend-excused"></i>Excused</span></div>
+  </div>`;
+}
+function attendanceStreak(records) {
+  let streak = 0;
+  for (const record of [...records].sort((a,b) => a.date.localeCompare(b.date))) {
+    if (record.status === "absent") streak = 0;
+    else if (record.status === "present" || record.status === "late") streak++;
+  }
+  return streak;
+}
 async function renderAttendance() {
   if(currentUser.role==="student"||currentUser.role==="parent"){
-    const d=await api("/academy/dashboard");
-    pageContent.innerHTML=`<div class="panel"><h3>Attendance history</h3>${table(["Date","Status","Method"],d.attendance.map(a=>`<tr><td>${escapeHtml(a.date)}</td><td><span class="status ${escapeHtml(a.status)}">${escapeHtml(a.status)}</span></td><td>${escapeHtml(a.method||"manual")}</td></tr>`))}</div>`;return;
+    const d=await api("/academy/attendance/history");
+    const records=d.attendance||[];
+    if(currentUser.role==="student"){
+      pageContent.innerHTML=`<div class="panel"><h3>My Attendance Calendar</h3><p class="muted">Green = Present • Red = Absent. Your attendance streak resets after an absent day.</p>${attendanceCalendarHtml(records)}<div class="stats-grid attendance-stats">${statCard("Current Streak",attendanceStreak(records),"Consecutive attended sessions")}${statCard("Present",records.filter(a=>a.status==="present").length,"Total present days")}${statCard("Absent",records.filter(a=>a.status==="absent").length,"Total absent days")}</div></div><div class="panel"><h3>Attendance history</h3>${table(["Date","Status","Method"],records.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(a=>`<tr><td>${escapeHtml(a.date)}</td><td><span class="status ${escapeHtml(a.status)}">${escapeHtml(a.status)}</span></td><td>${escapeHtml(a.method||"manual")}</td></tr>`))}</div>`;
+    } else {
+      pageContent.innerHTML=`<div class="panel"><h3>Child attendance history</h3>${table(["Student","Date","Status","Method"],records.map(a=>`<tr><td>${escapeHtml(a.student?.name||"Child")}</td><td>${escapeHtml(a.date)}</td><td><span class="status ${escapeHtml(a.status)}">${escapeHtml(a.status)}</span></td><td>${escapeHtml(a.method||"manual")}</td></tr>`))}</div>`;
+    }
+    return;
   }
   const [students,batches,attendance]=await Promise.all([getStudents(),getBatches(),api("/academy/attendance?date="+new Date().toISOString().slice(0,10))]);
   const rows=attendance.attendance.map(a=>`<tr><td>${escapeHtml(a.student?.name||"—")}</td><td><span class="status ${escapeHtml(a.status)}">${escapeHtml(a.status)}</span></td><td>${escapeHtml(a.method)}</td></tr>`);
