@@ -6,7 +6,10 @@ module.exports = function requireAuth(allowedRoles = []) {
     const token = header.startsWith("Bearer ") ? header.slice(7) : null;
     if (!token) return res.status(401).json({ message: "Login required" });
     try {
-      const payload = jwt.verify(token, process.env.JWT_SECRET);
+      const payload = jwt.verify(token, process.env.JWT_SECRET, {
+        issuer: "bolpur-sports-academy",
+        audience: "bsa-portal"
+      });
       req.user = payload;
       if (allowedRoles.length && !allowedRoles.includes(payload.role)) {
         return res.status(403).json({ message: "You do not have permission for this action" });
