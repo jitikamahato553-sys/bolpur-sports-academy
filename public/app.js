@@ -9,7 +9,7 @@ const pageContent = $("#page-content");
 const navList = $("#nav-list");
 const loginHeading = $("#login-heading");
 const loginDescription = $("#login-description");
-const isAdminPath = location.pathname.replace(/\/+$/, "") === "/admin";
+const isAdminPath = /^\/admin(?:\/|$)/i.test(location.pathname);
 let loginMode = isAdminPath ? "admin" : "staff";
 let currentUser = null;
 let activeSection = "dashboard";
@@ -57,6 +57,10 @@ function setMode(mode) {
   loginMessage.textContent = "";
 }
 setMode(loginMode);
+const adminEntryLink = $("#admin-entry-link");
+const staffEntryLink = $("#staff-entry-link");
+if (adminEntryLink) adminEntryLink.hidden = isAdminPath;
+if (staffEntryLink) staffEntryLink.hidden = !isAdminPath;
 
 loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
