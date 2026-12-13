@@ -9,7 +9,7 @@ const authRoutes = require("./src/routes/auth");
 const peopleRoutes = require("./src/routes/people");
 const academyRoutes = require("./src/routes/academy");
 
-const app = express();
+const app = express();\napp.set("trust proxy", 1);
 const PORT = process.env.PORT || 10000;
 
 app.disable("x-powered-by");
