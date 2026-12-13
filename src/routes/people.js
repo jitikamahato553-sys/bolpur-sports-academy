@@ -19,17 +19,22 @@ async function generateStudentId() {
 }
 
 router.get("/", async (_req, res) => {
-  const users = await User.find().select("name username role phone batch studentId guardianName parentStudentIds active createdAt").sort({ createdAt: -1 }).limit(1000);
+  const users = await User.find().select("name username role phone batch studentId guardianName fatherName motherName guardianWhatsApp gender dateOfBirth address parentStudentIds active createdAt").sort({ createdAt: -1 }).limit(1000);
   res.json({ users });
 });
 
 router.post("/", async (req, res) => {
   try {
-    const { name, username, password, role, phone = "", batch = "", studentId = "", guardianName = "", parentStudentIds = [] } = req.body || {};
+    const { name, username, password, role, phone = "", batch = "", studentId = "", guardianName = "", fatherName = "", motherName = "", guardianWhatsApp = "", gender = "", dateOfBirth = "", address = "", parentStudentIds = [] } = req.body || {};
     if (!name || (role !== "student" && !username) || !password || !["coach", "student", "parent"].includes(role)) {
       return res.status(400).json({ message: "Name, password and a valid coach/student/parent account type are required. Coach and parent accounts also need a username." });
     }
     if (String(password).length < 10) return res.status(400).json({ message: "Password must be at least 10 characters" });
+    if (role === "student") {
+      if (!String(fatherName).trim() && !String(motherName).trim()) return res.status(400).json({ message: "Enter at least the father or mother name" });
+      if (!/^\\+?[0-9\\s()-]{10,18}$/.test(String(guardianWhatsApp).trim())) return res.status(400).json({ message: "Enter a valid guardian WhatsApp number with country code, e.g. 919876543210" });
+      if (!dateOfBirth || !["male", "female", "other"].includes(gender) || !String(address).trim()) return res.status(400).json({ message: "Date of birth, gender and address are required for student registration" });
+    }
     let linkedStudents = [];
     if (role === "parent") {
       if (!Array.isArray(parentStudentIds) || parentStudentIds.length === 0) return res.status(400).json({ message: "Enter at least one linked Student ID or username for the parent account" });
@@ -44,7 +49,8 @@ router.post("/", async (req, res) => {
     const user = await User.create({
       name, username: accountUsername, passwordHash, role, phone, batch,
       studentId: role === "student" ? generatedStudentId : studentId,
-      guardianName, parentStudentIds: role === "parent" ? linkedStudents.map(student => student._id) : []
+      guardianName, fatherName, motherName, guardianWhatsApp, gender, dateOfBirth, address,
+      parentStudentIds: role === "parent" ? linkedStudents.map(student => student._id) : []
     });
     res.status(201).json({ user: { id: user.id, name: user.name, username: user.username, studentId: user.studentId || "", role: user.role } });
   } catch (error) {
@@ -56,9 +62,9 @@ router.post("/", async (req, res) => {
 
 router.patch("/:id", async (req, res) => {
   if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return res.status(400).json({ message: "Invalid account ID" });
-  const allowed = ["name", "phone", "batch", "studentId", "guardianName", "parentStudentIds", "active"];
+  const allowed = ["name", "phone", "batch", "studentId", "guardianName", "fatherName", "motherName", "guardianWhatsApp", "gender", "dateOfBirth", "address", "parentStudentIds", "active"];
   const update = Object.fromEntries(Object.entries(req.body || {}).filter(([key]) => allowed.includes(key)));
-  const user = await User.findByIdAndUpdate(req.params.id, { $set: update }, { new: true, runValidators: true }).select("name username role phone batch studentId guardianName parentStudentIds active");
+  const user = await User.findByIdAndUpdate(req.params.id, { $set: update }, { new: true, runValidators: true }).select("name username role phone batch studentId guardianName fatherName motherName guardianWhatsApp gender dateOfBirth address parentStudentIds active");
   if (!user) return res.status(404).json({ message: "Account not found" });
   res.json({ user });
 });
