@@ -130,7 +130,8 @@ router.post("/attendance/qr-session", staffOnly, async (req, res) => {
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
   const session = await QrSession.create({ code, batch: req.body?.batch && isId(req.body.batch) ? req.body.batch : null, expiresAt, createdBy: idOf(req) });
   const origin = process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get("host")}`;
-  const cleanOrigin = origin.endsWith("/") ? origin.slice(0, -1) : origin;\n  const checkinUrl = `${cleanOrigin}/?attendance=${code}`;
+  const cleanOrigin = origin.endsWith("/") ? origin.slice(0, -1) : origin;
+  const checkinUrl = `${cleanOrigin}/?attendance=${code}`;
   const qrDataUrl = await QRCode.toDataURL(checkinUrl || `BSA-ATTENDANCE:${code}`);
   res.status(201).json({ code, expiresAt, qrDataUrl, checkinUrl: checkinUrl || null });
 });
@@ -336,4 +337,5 @@ router.get("/reports/summary", adminOnly, async (req, res) => {
   ]);
   res.json({ from, to, activeStudents: students, attendance, fees, payments });
 });
-\nmodule.exports = router;
+
+module.exports = router;
