@@ -16,6 +16,18 @@ let activeSection = "dashboard";
 let cachedStudents = [];
 let cachedBatches = [];
 let attendanceCalendarMonth = new Date();
+let deferredInstallPrompt = null;
+window.addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  const button = document.getElementById("pwa-install");
+  if (button && !appView.hidden) button.hidden = false;
+});
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  const button = document.getElementById("pwa-install");
+  if (button) button.hidden = true;
+});
 
 const menus = {
   admin: [["dashboard","Home — Overview"],["accounts","Login Accounts — Create / Reset"],["students","Student List"],["attendance","Daily Attendance"],["fees","Monthly Fees"],["payments","Payment Approval"],["events","Events — Programs"],["notices","Notices — Announcements"],["results","Tests & Results"],["reports","Reports"],["settings","Payment QR & Academy Settings"],["notifications","Notifications"]],
@@ -118,6 +130,13 @@ function logout() {
   pageContent.innerHTML = "";
 }
 $("#logout-button").addEventListener("click", logout);
+$("#pwa-install")?.addEventListener("click", async () => {
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt = null;
+  $("#pwa-install").hidden = true;
+});
 $("#menu-toggle").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
 
 async function openPortal() {
@@ -125,12 +144,28 @@ async function openPortal() {
   currentUser = profile.user;
   loginView.hidden = true; appView.hidden = false;
   $("#user-name").textContent = currentUser.name || "Academy User";
+  if (deferredInstallPrompt && $("#pwa-install")) $("#pwa-install").hidden = false;
   navList.innerHTML = (menus[currentUser.role] || menus.student).map(([key,label]) => `<button type="button" class="nav-link" data-section="${key}"><span class="nav-mark"></span>${label}</button>`).join("");
   renderMobileDock();
   await loadSection("dashboard");
   if (qrCode && ["student", "parent"].includes(currentUser.role)) {
     try {
-      const checkin = await api("/academy/attendance/qr-checkin", { method: "POST", body: JSON.stringify({ code: qrCode }) });
+      let studentId;
+      if (currentUser.role === "parent") {
+        const profile = await api("/academy/me");
+        const children = profile.children || [];
+        if (!children.length) throw new Error("No linked student account was found for this parent login.");
+        if (children.length === 1) {
+          studentId = children[0]._id;
+        } else {
+          const choice = prompt("Choose the child for attendance:\n" + children.map((child, index) => `${index + 1}. ${child.name} (${child.studentId || "Student"})`).join("\n") + "\n\nEnter the number:");
+          const selected = children[Number(choice) - 1];
+          if (!selected || !Number.isInteger(Number(choice))) throw new Error("Attendance check-in cancelled. Choose a valid child.");
+          studentId = selected._id;
+        }
+      }
+      const payload = { code: qrCode, ...(studentId ? { studentId } : {}) };
+      const checkin = await api("/academy/attendance/qr-checkin", { method: "POST", body: JSON.stringify(payload) });
       history.replaceState({}, "", "/");
       alert(checkin.message || "Attendance recorded successfully.");
       await loadSection("attendance");
@@ -253,6 +288,8 @@ pageContent.addEventListener("click", async event => {
     } else if(action.dataset.action==="read-notice") {
       await api("/academy/notifications/"+action.dataset.id+"/read",{method:"POST",body:"{}"});
       await renderNotifications();
+    } else if(action.dataset.action==="print-report") {
+      window.print();
     } else if(action.dataset.action==="qr-session") {
       const data=await api("/academy/attendance/qr-session",{method:"POST",body:JSON.stringify({batch:$("#attendance-batch")?.value||null})});
       $("#qr-output").innerHTML=`<img class="qr-image" alt="Attendance QR code" src="${data.qrDataUrl}"><p>Valid until ${dateLabel(data.expiresAt)} • 10 minutes</p><code>${escapeHtml(data.code)}</code></div>`;
@@ -268,7 +305,9 @@ pageContent.addEventListener("submit", async event => {
   const values=Object.fromEntries(new FormData(form).entries());
   const button=form.querySelector('button[type="submit"]'); if(button){button.disabled=true;button.textContent="Saving…";}
   try {
-    if(action==="account") {
+    if(action==="report-filter") {
+      await renderReports(values.from, values.to);
+    } else if(action==="account") {
       values.parentStudentIds=String(values.parentStudentIds||"").split(",").map(x=>x.trim()).filter(Boolean);
       const created=await api("/people",{method:"POST",body:JSON.stringify(values)});
       form.reset();
@@ -591,9 +630,27 @@ async function renderResults() {
   studentEventSelect?.addEventListener("change", updateStudentMetric);
   updateStudentMetric();
 }
-async function renderReports() {
-  const d=await api("/academy/reports/summary");
-  pageContent.innerHTML=`<div class="panel"><h3>Reports & analytics</h3><p class="muted">Current reporting period: ${escapeHtml(d.from)} to ${escapeHtml(d.to)}</p><div class="stats-grid">${statCard("Active Students",d.activeStudents)}${statCard("Attendance Entries",(d.attendance||[]).reduce((s,x)=>s+x.count,0))}${statCard("Fee Records",(d.fees||[]).reduce((s,x)=>s+x.count,0))}${statCard("Payments",(d.payments||[]).reduce((s,x)=>s+x.count,0))}</div><h4>Attendance breakdown</h4>${table(["Status","Count"],(d.attendance||[]).map(x=>`<tr><td>${escapeHtml(x._id)}</td><td>${x.count}</td></tr>`))}<h4>Fee breakdown</h4>${table(["Status","Total","Records"],(d.fees||[]).map(x=>`<tr><td>${escapeHtml(x._id)}</td><td>${money(x.total)}</td><td>${x.count}</td></tr>`))}<h4>Payment breakdown</h4>${table(["Status","Total","Records"],(d.payments||[]).map(x=>`<tr><td>${escapeHtml(x._id)}</td><td>${money(x.total)}</td><td>${x.count}</td></tr>`))}</div>`;
+async function renderReports(from, to) {
+  const today = new Date().toISOString().slice(0, 10);
+  const monthStart = today.slice(0, 8) + "01";
+  const start = from || monthStart;
+  const end = to || today;
+  const d = await api("/academy/reports/summary?from=" + encodeURIComponent(start) + "&to=" + encodeURIComponent(end));
+  const attendanceTotal = (d.attendance || []).reduce((sum, row) => sum + row.count, 0);
+  const attended = (d.attendance || []).filter(row => ["present", "late"].includes(row._id)).reduce((sum, row) => sum + row.count, 0);
+  const attendanceRate = attendanceTotal ? Math.round(attended / attendanceTotal * 100) + "%" : "—";
+  const performanceRows = (d.performance || []).map(row => {
+    const assessment = row.assessment || {};
+    const value = Number(row.metricValue ?? row.score);
+    return `<tr><td>${escapeHtml(row.student?.name || "—")}</td><td>${escapeHtml(row.student?.studentId || "—")}</td><td>${escapeHtml(assessment.title || "—")}</td><td>${dateLabel(assessment.date)}</td><td>${escapeHtml(performanceLabel(value, assessment.metricType || "score", assessment.unit || "points"))}</td><td>${row.approved ? "Published" : "Pending"}</td></tr>`;
+  });
+  pageContent.innerHTML = `<div class="panel report-print-area"><h3>Academy Reports & Analytics</h3><p class="muted">Bolpur Sports Academy • ${escapeHtml(d.from)} to ${escapeHtml(d.to)}</p>
+    <form data-form="report-filter" class="form-grid report-controls"><label>From date<input name="from" type="date" value="${escapeHtml(d.from)}" required></label><label>To date<input name="to" type="date" value="${escapeHtml(d.to)}" required></label><button class="primary" type="submit">Apply dates</button><button class="secondary" type="button" data-action="print-report">Print / Save PDF</button></form>
+    <div class="stats-grid">${statCard("Active Students",d.activeStudents)}${statCard("Attendance Entries",attendanceTotal)}${statCard("Attendance Rate",attendanceRate)}${statCard("Fee Records",(d.fees||[]).reduce((sum,row)=>sum+row.count,0))}${statCard("Payment Records",(d.payments||[]).reduce((sum,row)=>sum+row.count,0))}</div>
+    <h4>Attendance breakdown</h4>${table(["Status","Count"],(d.attendance||[]).map(row=>`<tr><td>${escapeHtml(row._id)}</td><td>${row.count}</td></tr>`))}
+    <h4>Fee collection & due</h4>${table(["Status","Amount","Records"],(d.fees||[]).map(row=>`<tr><td>${escapeHtml(row._id)}</td><td>${money(row.total)}</td><td>${row.count}</td></tr>`))}
+    <h4>Payment verification</h4>${table(["Status","Amount","Records"],(d.payments||[]).map(row=>`<tr><td>${escapeHtml(row._id)}</td><td>${money(row.total)}</td><td>${row.count}</td></tr>`))}
+    <h4>Student performance history</h4>${table(["Student","Student ID","Event","Date","Performance","Status"],performanceRows,"No performance records in this date range.")}</div>`;
 }
 async function renderNotifications() {
   const d = await api('/academy/notifications');
