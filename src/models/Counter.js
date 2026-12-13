@@ -1,3 +1,4 @@
+// Atomic counters used for sequential academy identifiers.
 const mongoose = require("mongoose");
 
 const counterSchema = new mongoose.Schema({
