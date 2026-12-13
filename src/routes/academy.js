@@ -30,6 +30,44 @@ async function notifyUser(recipient, title, body, type) {
   await Notification.create({ recipient, audience: "all", title, body, type });
 }
 
+async function sendGuardianAbsenceAlert(student, date) {
+  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const token = process.env.WHATSAPP_ACCESS_TOKEN;
+  const templateName = process.env.WHATSAPP_ABSENCE_TEMPLATE || "bsa_absence_alert";
+  if (!phoneId || !token) return { status: "not_configured" };
+  const to = String(student.guardianWhatsApp || "").replace(/\\D/g, "");
+  if (!to) return { status: "no_guardian_number" };
+  try {
+    const response = await fetch(`https://graph.facebook.com/${process.env.WHATSAPP_GRAPH_API_VERSION || "v22.0"}/${phoneId}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        to,
+        type: "template",
+        template: {
+          name: templateName,
+          language: { code: process.env.WHATSAPP_TEMPLATE_LANGUAGE || "en" },
+          components: [{ type: "body", parameters: [
+            { type: "text", text: student.name },
+            { type: "text", text: date },
+            { type: "text", text: student.studentId || "Student" }
+          ] }]
+        }
+      })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      console.error("WhatsApp absence alert failed:", response.status, result.error?.message || "Provider error");
+      return { status: "failed" };
+    }
+    return { status: "sent" };
+  } catch (error) {
+    console.error("WhatsApp absence alert error:", error.message);
+    return { status: "failed" };
+  }
+}
+
 // Dashboard summary, tailored to the signed-in role.
 router.get("/dashboard", async (req, res) => {
   try {
@@ -68,7 +106,7 @@ router.get("/dashboard", async (req, res) => {
 
 // Student and coach directory management.
 router.get("/students", staffOnly, async (_req, res) => {
-  const students = await User.find({ role: "student" }).select("name username phone batch studentId guardianName active createdAt").sort({ name: 1 }).limit(1000);
+  const students = await User.find({ role: "student" }).select("name username phone batch studentId guardianName fatherName motherName guardianWhatsApp gender dateOfBirth address active createdAt").sort({ name: 1 }).limit(1000);
   res.json({ students });
 });
 router.get("/coaches", adminOnly, async (_req, res) => {
@@ -77,9 +115,9 @@ router.get("/coaches", adminOnly, async (_req, res) => {
 });
 router.patch("/students/:id", adminOnly, async (req, res) => {
   if (!isId(req.params.id)) return res.status(400).json({ message: "Invalid student ID" });
-  const allowed = ["name", "phone", "batch", "studentId", "guardianName", "active"];
+  const allowed = ["name", "phone", "batch", "studentId", "guardianName", "fatherName", "motherName", "guardianWhatsApp", "gender", "dateOfBirth", "address", "active"];
   const update = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => allowed.includes(k)));
-  const student = await User.findOneAndUpdate({ _id: req.params.id, role: "student" }, { $set: update }, { new: true, runValidators: true }).select("name username phone batch studentId guardianName active");
+  const student = await User.findOneAndUpdate({ _id: req.params.id, role: "student" }, { $set: update }, { new: true, runValidators: true }).select("name username phone batch studentId guardianName fatherName motherName guardianWhatsApp gender dateOfBirth address active");
   if (!student) return res.status(404).json({ message: "Student not found" });
   res.json({ student });
 });
@@ -105,6 +143,24 @@ router.patch("/batches/:id", adminOnly, async (req, res) => {
   res.json({ batch });
 });
 
+// Attendance history for a signed-in student or their linked parent.
+router.get("/attendance/history", async (req, res) => {
+  let studentIds = [];
+  if (req.user.role === "student") studentIds = [idOf(req)];
+  else if (req.user.role === "parent") {
+    const parent = await User.findById(idOf(req)).select("parentStudentIds");
+    studentIds = (parent?.parentStudentIds || []).map(String);
+  } else {
+    return res.status(403).json({ message: "Attendance history is available from the student or parent portal" });
+  }
+  const rows = await Attendance.find({ student: { $in: studentIds } })
+    .populate("student", "name studentId")
+    .sort({ date: -1 })
+    .limit(3000)
+    .lean();
+  res.json({ attendance: rows });
+});
+
 // Attendance: manual register and QR sessions.
 router.get("/attendance", staffOnly, async (req, res) => {
   const date = String(req.query.date || new Date().toISOString().slice(0, 10));
@@ -119,11 +175,14 @@ router.post("/attendance", staffOnly, async (req, res) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ message: "Date must be YYYY-MM-DD" });
   const student = await User.findOne({ _id: studentId, role: "student" });
   if (!student) return res.status(404).json({ message: "Student not found" });
+  const previous = await Attendance.findOne({ student: studentId, date }).select("status").lean();
   const row = await Attendance.findOneAndUpdate({ student: studentId, date }, { $set: { status, batch: batch && isId(batch) ? batch : null, note, markedBy: idOf(req), method: "manual" } }, { upsert: true, new: true, runValidators: true });
   await notifyUser(studentId, "Attendance updated", `Your attendance for ${date} is marked ${status}.`, "attendance");
   const guardians = await User.find({ role: "parent", parentStudentIds: studentId }).select("_id");
   await Promise.all(guardians.map(parent => notifyUser(parent._id, "Child attendance updated", `Attendance for your child on ${date} is marked ${status}.`, "attendance")));
-  res.json({ attendance: row });
+  let guardianAlert = { status: "not_needed" };
+  if (status === "absent" && previous?.status !== "absent") guardianAlert = await sendGuardianAbsenceAlert(student, date);
+  res.json({ attendance: row, guardianAlert });
 });
 router.post("/attendance/qr-session", staffOnly, async (req, res) => {
   const settings = await Settings.findOne({ key: "academy" }).lean();
