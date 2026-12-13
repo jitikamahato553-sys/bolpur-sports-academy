@@ -184,6 +184,7 @@ function renderMobileDock() {
   const submenu = document.getElementById('mobile-submenu');
   if (!dock || !submenu) return;
   const role = currentUser?.role || 'student';
+  dock.dataset.role = role;
   const groups = role === 'admin' ? [
     {key:'home',label:'Home',icon:'⌂',section:'dashboard'},
     {key:'academy',label:'Academy',icon:'♜',items:[['accounts','Login Accounts'],['students','Students'],['attendance','Attendance'],['events','Events'],['notices','Notices'],['results','Tests & Results']]},

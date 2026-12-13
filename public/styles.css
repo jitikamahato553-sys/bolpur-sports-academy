@@ -46,3 +46,5 @@
   table{min-width:0!important;font-size:10px!important}
   th,td{padding:6px!important}
 }
+
+@media(max-width:520px){.mobile-dock[data-role="student"]{grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding-left:4px;padding-right:4px}.mobile-dock[data-role="student"] .dock-item{font-size:9px;padding:5px 1px}.mobile-dock[data-role="student"] .dock-icon{font-size:18px}}
