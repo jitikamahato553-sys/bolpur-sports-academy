@@ -85,7 +85,7 @@ const resultSchema = new Schema({
   note: { type: String, maxlength: 1000, default: "" },
   approved: { type: Boolean, default: false }
 }, { timestamps: true });
-resultSchema.index({ assessment: 1, student: 1 }, { unique: true });
+resultSchema.index({ assessment: 1, student: 1, createdAt: 1 });
 
 const notificationSchema = new Schema({
   recipient: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
