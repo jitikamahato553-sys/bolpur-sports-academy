@@ -511,7 +511,7 @@ async function renderResults() {
     const studentKey = r.student?._id || r.student?.studentId || r.student?.name || "student";
     const key = studentKey + "|" + (assessment.eventKey || assessment.title || "event");
     const previous = lastByEvent.get(key);
-    const progress = progressGroups.get(key) || {student:r.student?.name || "—",event:assessment.title || "—",first:value,latest:value,unit,better};
+    const progress = progressGroups.get(key) || {student:r.student?.name || "—",event:assessment.title || "—",first:value,latest:value,unit,better,metricType};
     progress.latest = value; progressGroups.set(key, progress);
     let improvement = "First record";
     if (previous) {
@@ -526,7 +526,7 @@ async function renderResults() {
     const delta = p.better === "lower" ? p.first - p.latest : p.latest - p.first;
     const pct = p.first > 0 ? Math.abs(delta / p.first * 100) : 0;
     const label = Math.abs(delta) < 0.000001 ? "No change" : (delta > 0 ? "Improved " : "Declined ") + Math.abs(delta).toFixed(2) + " " + p.unit + (pct ? " (" + pct.toFixed(1) + "%)" : "");
-    return `<tr><td>${escapeHtml(p.student)}</td><td>${escapeHtml(p.event)}</td><td>${escapeHtml(performanceLabel(p.first, p.better === "lower" ? "time" : "score", p.unit))}</td><td>${escapeHtml(performanceLabel(p.latest, p.better === "lower" ? "time" : "score", p.unit))}</td><td class="${delta > 0 ? "progress-up" : delta < 0 ? "progress-down" : ""}">${escapeHtml(label)}</td></tr>`;
+    return `<tr><td>${escapeHtml(p.student)}</td><td>${escapeHtml(p.event)}</td><td>${escapeHtml(performanceLabel(p.first, p.metricType, p.unit))}</td><td>${escapeHtml(performanceLabel(p.latest, p.metricType, p.unit))}</td><td class="${delta > 0 ? "progress-up" : delta < 0 ? "progress-down" : ""}">${escapeHtml(label)}</td></tr>`;
   }).join("");
   const tests = assessments.assessments.map(a => `<article class="event-card"><div class="event-card-head"><div><strong>${escapeHtml(a.title)}</strong><small>${escapeHtml(a.sport || "Athletics")} • ${dateLabel(a.date)} • ${escapeHtml(a.metricType || "score")} (${escapeHtml(a.unit || "points")})</small></div>${isAdmin ? `<button class="tiny-btn danger" data-action="delete-assessment" data-id="${a._id}">Delete</button>` : ""}</div><p>${escapeHtml(a.description || "Performance test")}</p></article>`).join("") || "<div class=empty>No active tests added</div>";
   const rankingCards = (rankings.rankings || []).map(group => {
