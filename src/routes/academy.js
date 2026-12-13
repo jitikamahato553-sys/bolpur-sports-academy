@@ -143,6 +143,24 @@ router.patch("/batches/:id", adminOnly, async (req, res) => {
   res.json({ batch });
 });
 
+// Attendance history for a signed-in student or their linked parent.
+router.get("/attendance/history", async (req, res) => {
+  let studentIds = [];
+  if (req.user.role === "student") studentIds = [idOf(req)];
+  else if (req.user.role === "parent") {
+    const parent = await User.findById(idOf(req)).select("parentStudentIds");
+    studentIds = (parent?.parentStudentIds || []).map(String);
+  } else {
+    return res.status(403).json({ message: "Attendance history is available from the student or parent portal" });
+  }
+  const rows = await Attendance.find({ student: { $in: studentIds } })
+    .populate("student", "name studentId")
+    .sort({ date: -1 })
+    .limit(3000)
+    .lean();
+  res.json({ attendance: rows });
+});
+
 // Attendance: manual register and QR sessions.
 router.get("/attendance", staffOnly, async (req, res) => {
   const date = String(req.query.date || new Date().toISOString().slice(0, 10));
