@@ -1,12 +1,15 @@
 const router = require("express").Router();
 const crypto = require("crypto");
 const QRCode = require("qrcode");
+const multer = require("multer");
+const cloudinary = require("cloudinary").v2;
 const mongoose = require("mongoose");
 const requireAuth = require("../middleware/auth");
 const User = require("../models/User");
 const { Attendance, Batch, Fee, Payment, Notice, Assessment, Result, Notification, Settings, QrSession } = require("../models/Academy");
 
 router.use(requireAuth(["admin", "coach", "student", "parent"]));
+const qrUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 }, fileFilter: (_req, file, cb) => cb(null, /^image\\/(png|jpeg|webp)$/.test(file.mimetype)) });
 const adminOnly = (req, res, next) => req.user.role === "admin" ? next() : res.status(403).json({ message: "Admin access required" });
 const staffOnly = (req, res, next) => ["admin", "coach"].includes(req.user.role) ? next() : res.status(403).json({ message: "Coach or admin access required" });
 const idOf = (req) => req.user.sub;
@@ -295,4 +298,36 @@ router.get("/me", async (req, res) => {
   res.json({ user: safeUser(user), children });
 });
 
-module.exports = router;
+
+router.post("/settings/payment-qr", adminOnly, qrUpload.single("image"), async (req, res) => {
+  if (!req.file) return res.status(400).json({ message: "Choose a PNG, JPG or WEBP QR image (maximum 5 MB)" });
+  if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) {
+    return res.status(503).json({ message: "QR image upload is not configured. Add private Cloudinary settings first." });
+  }
+  cloudinary.config({ cloud_name: process.env.CLOUDINARY_CLOUD_NAME, api_key: process.env.CLOUDINARY_API_KEY, api_secret: process.env.CLOUDINARY_API_SECRET });
+  try {
+    const uploaded = await new Promise((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream({ folder: "bolpur-sports-academy/payment-qr", resource_type: "image" }, (error, result) => error ? reject(error) : resolve(result));
+      stream.end(req.file.buffer);
+    });
+    const settings = await Settings.findOneAndUpdate({ key: "academy" }, { $set: { paymentQrUrl: uploaded.secure_url, updatedBy: idOf(req) } }, { upsert: true, new: true });
+    res.json({ paymentQrUrl: settings.paymentQrUrl });
+  } catch (error) {
+    console.error("QR upload error:", error.message);
+    res.status(500).json({ message: "QR image upload failed" });
+  }
+});
+
+router.get("/reports/summary", adminOnly, async (req, res) => {
+  const from = String(req.query.from || new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10));
+  const to = String(req.query.to || new Date().toISOString().slice(0, 10));
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(from) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(to) || from > to) return res.status(400).json({ message: "Choose a valid date range" });
+  const [attendance, fees, payments, students] = await Promise.all([
+    Attendance.aggregate([{ $match: { date: { $gte: from, $lte: to } } }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
+    Fee.aggregate([{ $match: { year: { $gte: Number(from.slice(0, 4)), $lte: Number(to.slice(0, 4)) } } }, { $group: { _id: "$status", total: { $sum: "$amount" }, count: { $sum: 1 } } }]),
+    Payment.aggregate([{ $match: { createdAt: { $gte: new Date(from), $lte: new Date(to + "T23:59:59.999Z") } } }, { $group: { _id: "$status", total: { $sum: "$amount" }, count: { $sum: 1 } } }]),
+    User.countDocuments({ role: "student", active: true })
+  ]);
+  res.json({ from, to, activeStudents: students, attendance, fees, payments });
+});
+\nmodule.exports = router;
