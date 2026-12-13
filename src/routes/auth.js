@@ -14,18 +14,13 @@ function createToken(user) {
   );
 }
 
-// Coach and student accounts use their own username/password login.
-// Admin accounts are deliberately excluded from this route.
 router.post("/login", loginLimit, async (req, res) => {
   try {
     const username = String(req.body.username || "").trim().toLowerCase();
     const password = String(req.body.password || "");
     if (!username || !password) return res.status(400).json({ message: "Username and password are required" });
-
-    const user = await User.findOne({ username, active: true, role: { $in: ["coach", "student"] } }).select("+passwordHash");
-    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
-      return res.status(401).json({ message: "Invalid username or password" });
-    }
+    const user = await User.findOne({ username, active: true, role: { $in: ["coach", "student", "parent"] } }).select("+passwordHash");
+    if (!user || !(await bcrypt.compare(password, user.passwordHash))) return res.status(401).json({ message: "Invalid username or password" });
     const token = createToken(user);
     res.json({ token, user: { id: user.id, name: user.name, username: user.username, role: user.role } });
   } catch (error) {
@@ -34,34 +29,24 @@ router.post("/login", loginLimit, async (req, res) => {
   }
 });
 
-// Admin credentials are configured only through private environment variables.
-// Never add an admin password or secret code to source control or MongoDB.
 router.post("/admin-login", loginLimit, async (req, res) => {
   try {
     const phone = String(req.body.phone || "").replace(/\D/g, "");
     const password = String(req.body.password || "");
     const secretCode = String(req.body.secretCode || "");
-
-    if (!phone || !password || !secretCode) {
-      return res.status(400).json({ message: "Mobile number, admin password and secret code are required" });
-    }
-
+    if (!phone || !password || !secretCode) return res.status(400).json({ message: "Mobile number, admin password and secret code are required" });
     const expectedPhone = String(process.env.ADMIN_PHONE || "").replace(/\D/g, "");
     const passwordHash = process.env.ADMIN_PASSWORD_HASH || "";
     const secretCodeHash = process.env.ADMIN_SECRET_CODE_HASH || "";
     if (!expectedPhone || !passwordHash.startsWith("$2") || !secretCodeHash.startsWith("$2")) {
-      return res.status(503).json({ message: "Admin login is not configured. Set the private admin environment variables first." });
+      return res.status(503).json({ message: "Admin login is not configured. Private admin environment settings are required." });
     }
-
-    const phoneMatches = phone === expectedPhone;
-    const [passwordMatches, codeMatches] = await Promise.all([
+    const [phoneMatches, passwordMatches, codeMatches] = await Promise.all([
+      Promise.resolve(phone === expectedPhone),
       bcrypt.compare(password, passwordHash).catch(() => false),
       bcrypt.compare(secretCode, secretCodeHash).catch(() => false)
     ]);
-    if (!(phoneMatches && passwordMatches && codeMatches)) {
-      return res.status(401).json({ message: "Invalid admin credentials" });
-    }
-
+    if (!(phoneMatches && passwordMatches && codeMatches)) return res.status(401).json({ message: "Invalid admin credentials" });
     const admin = { id: "environment-admin", role: "admin", name: "Academy Admin" };
     const token = createToken(admin);
     res.json({ token, user: { id: admin.id, name: admin.name, role: admin.role } });
