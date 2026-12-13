@@ -5,6 +5,20 @@ const rateLimit = require("express-rate-limit");
 const User = require("../models/User");
 
 const loginLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false });
+
+// Prefer bcrypt hashes. For easier private Render setup, long plaintext values may
+// also be entered as environment variables; they are hashed in memory at startup.
+async function resolveAdminHash(hashName, plainName, minLength) {
+  const configuredHash = String(process.env[hashName] || "");
+  if (configuredHash.startsWith("$2")) return configuredHash;
+  const plainSecret = String(process.env[plainName] || configuredHash);
+  if (plainSecret.length < minLength) return "";
+  return bcrypt.hash(plainSecret, 12);
+}
+const adminCredentialHashes = Promise.all([
+  resolveAdminHash("ADMIN_PASSWORD_HASH", "ADMIN_PASSWORD", 12),
+  resolveAdminHash("ADMIN_SECRET_CODE_HASH", "ADMIN_SECRET_CODE", 6)
+]);
 const cookieOptions = () => ({ httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/", maxAge: 24 * 60 * 60 * 1000 });
 
 function createToken(user) {
@@ -40,10 +54,9 @@ router.post("/admin-login", loginLimit, async (req, res) => {
     const secretCode = String(req.body.secretCode || "");
     if (!phone || !password || !secretCode) return res.status(400).json({ message: "Mobile number, admin password and secret code are required" });
     const expectedPhone = String(process.env.ADMIN_PHONE || "").replace(/\D/g, "");
-    const passwordHash = process.env.ADMIN_PASSWORD_HASH || "";
-    const secretCodeHash = process.env.ADMIN_SECRET_CODE_HASH || "";
-    if (!expectedPhone || !passwordHash.startsWith("$2") || !secretCodeHash.startsWith("$2")) {
-      return res.status(503).json({ message: "Admin login is not configured. Private admin environment settings are required." });
+    const [passwordHash, secretCodeHash] = await adminCredentialHashes;
+    if (!expectedPhone || !passwordHash || !secretCodeHash) {
+      return res.status(503).json({ message: "Admin login is not configured. Set the admin mobile number, a password of at least 12 characters and a secret code of at least 6 characters in private hosting settings." });
     }
     const [phoneMatches, passwordMatches, codeMatches] = await Promise.all([
       Promise.resolve(phone === expectedPhone),
