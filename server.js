@@ -2,6 +2,7 @@ require("dotenv").config();
 const express = require("express");
 const helmet = require("helmet");
 const cors = require("cors");
+const cookieParser = require("cookie-parser");
 const rateLimit = require("express-rate-limit");
 const path = require("path");
 const connectDatabase = require("./src/config/database");
@@ -15,7 +16,15 @@ const PORT = process.env.PORT || 10000;
 
 app.disable("x-powered-by");
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(cors({ origin: process.env.CLIENT_ORIGIN ? process.env.CLIENT_ORIGIN.split(",") : true }));
+app.use(cors({ origin: process.env.CLIENT_ORIGIN ? process.env.CLIENT_ORIGIN.split(",") : false, credentials: true }));
+app.use(cookieParser());
+app.use((req, res, next) => {
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && req.path.startsWith("/api/") && req.get("origin")) {
+    const allowed = [`${req.protocol}://${req.get("host")}`, ...(process.env.CLIENT_ORIGIN || "").split(",").filter(Boolean)];
+    if (!allowed.includes(req.get("origin"))) return res.status(403).json({ message: "Cross-origin request blocked" });
+  }
+  next();
+});
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 app.use("/api", rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: "draft-7", legacyHeaders: false }));
