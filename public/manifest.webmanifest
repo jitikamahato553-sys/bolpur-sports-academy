@@ -1,0 +1,10 @@
+{
+  "name": "Bolpur Sports Academy",
+  "short_name": "Bolpur Academy",
+  "description": "Bolpur Sports Academy Management System",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0d2c20",
+  "theme_color": "#123d2b",
+  "icons": []
+}
