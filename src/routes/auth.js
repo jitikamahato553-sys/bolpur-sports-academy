@@ -5,6 +5,7 @@ const rateLimit = require("express-rate-limit");
 const User = require("../models/User");
 
 const loginLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false });
+const cookieOptions = () => ({ httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/", maxAge: 24 * 60 * 60 * 1000 });
 
 function createToken(user) {
   return jwt.sign(
@@ -12,6 +13,10 @@ function createToken(user) {
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_EXPIRES_IN || "1d", issuer: "bolpur-sports-academy", audience: "bsa-portal" }
   );
+}
+function finishLogin(res, user) {
+  res.cookie("bsa_session", createToken(user), cookieOptions());
+  res.json({ user: { id: user.id, name: user.name, username: user.username, role: user.role } });
 }
 
 router.post("/login", loginLimit, async (req, res) => {
@@ -21,8 +26,7 @@ router.post("/login", loginLimit, async (req, res) => {
     if (!username || !password) return res.status(400).json({ message: "Username and password are required" });
     const user = await User.findOne({ username, active: true, role: { $in: ["coach", "student", "parent"] } }).select("+passwordHash");
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) return res.status(401).json({ message: "Invalid username or password" });
-    const token = createToken(user);
-    res.json({ token, user: { id: user.id, name: user.name, username: user.username, role: user.role } });
+    finishLogin(res, user);
   } catch (error) {
     console.error("Login error:", error.message);
     res.status(500).json({ message: "Unable to log in right now" });
@@ -47,13 +51,16 @@ router.post("/admin-login", loginLimit, async (req, res) => {
       bcrypt.compare(secretCode, secretCodeHash).catch(() => false)
     ]);
     if (!(phoneMatches && passwordMatches && codeMatches)) return res.status(401).json({ message: "Invalid admin credentials" });
-    const admin = { id: "environment-admin", role: "admin", name: "Academy Admin" };
-    const token = createToken(admin);
-    res.json({ token, user: { id: admin.id, name: admin.name, role: admin.role } });
+    finishLogin(res, { id: "environment-admin", role: "admin", name: "Academy Admin", username: "admin" });
   } catch (error) {
     console.error("Admin login error:", error.message);
     res.status(500).json({ message: "Unable to log in right now" });
   }
+});
+
+router.post("/logout", (_req, res) => {
+  res.clearCookie("bsa_session", cookieOptions());
+  res.json({ ok: true });
 });
 
 module.exports = router;
