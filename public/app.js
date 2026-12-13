@@ -1,55 +1,265 @@
-const form = document.querySelector("#login-form");
-const message = document.querySelector("#message");
-const staffTab = document.querySelector("#staff-tab");
-const adminTab = document.querySelector("#admin-tab");
-const staffFields = document.querySelector("#staff-fields");
-const adminFields = document.querySelector("#admin-fields");
-const submitButton = document.querySelector("#submit-button");
+const $ = (selector, root = document) => root.querySelector(selector);
+const loginView = $("#login-view");
+const appView = $("#app-view");
+const loginForm = $("#login-form");
+const loginMessage = $("#login-message");
+const staffTab = $("#staff-tab");
+const adminTab = $("#admin-tab");
+const staffFields = $("#staff-fields");
+const adminFields = $("#admin-fields");
+const pageContent = $("#page-content");
+const navList = $("#nav-list");
 let loginMode = "staff";
+let currentUser = null;
+let activeSection = "dashboard";
+let cachedStudents = [];
+let cachedBatches = [];
 
+const menus = {
+  admin: [["dashboard","Dashboard"],["accounts","Accounts"],["students","Students"],["coaches","Coaches"],["batches","Batches"],["attendance","Attendance"],["fees","Monthly Fees"],["payments","Payments"],["settings","QR & Settings"],["notices","Notices"],["results","Tests & Results"],["reports","Reports"],["notifications","Notifications"]],
+  coach: [["dashboard","Dashboard"],["students","Students"],["batches","Batches"],["attendance","Attendance"],["results","Tests & Results"],["notices","Notices"],["notifications","Notifications"]],
+  student: [["dashboard","Dashboard"],["attendance","My Attendance"],["fees","Monthly Fees"],["notices","Notices"],["results","My Results"],["notifications","Notifications"],["profile","My Profile"]],
+  parent: [["dashboard","Dashboard"],["attendance","Child Attendance"],["fees","Monthly Fees"],["notices","Notices"],["results","Test Results"],["notifications","Notifications"],["profile","Child Profile"]]
+};
+const titles = {dashboard:"Dashboard",accounts:"Account Management",students:"Students",coaches:"Coaches",batches:"Batches",attendance:"Attendance",fees:"Monthly Gym Fees",payments:"Payment Verification",settings:"Payment QR & Settings",notices:"Academy Notices",results:"Tests & Results",reports:"Reports & Analytics",notifications:"Notifications",profile:"My Profile"};
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function money(value) { return "₹" + Number(value || 0).toLocaleString("en-IN"); }
+function dateLabel(value) { return value ? new Date(value).toLocaleDateString("en-IN") : "—"; }
+function token() { return sessionStorage.getItem("bsa_token") || ""; }
+async function api(path, options = {}) {
+  const headers = { Authorization: "Bearer " + token(), ...(options.headers || {}) };
+  if (options.body && !(options.body instanceof FormData)) headers["Content-Type"] = "application/json";
+  const response = await fetch("/api" + path, { ...options, headers });
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 401) { logout(); throw new Error("Session expired. Please sign in again."); }
+  if (!response.ok) throw new Error(data.message || "Request failed");
+  return data;
+}
+function showError(error) { const box = $(".flash", pageContent); if (box) { box.textContent = error.message; box.hidden = false; } else pageContent.insertAdjacentHTML("afterbegin", '<p class="flash">'+escapeHtml(error.message)+'</p>'); }
 function setMode(mode) {
   loginMode = mode;
-  const isAdmin = mode === "admin";
-  staffFields.hidden = isAdmin;
-  adminFields.hidden = !isAdmin;
-  staffTab.classList.toggle("active", !isAdmin);
-  adminTab.classList.toggle("active", isAdmin);
-  staffTab.setAttribute("aria-pressed", String(!isAdmin));
-  adminTab.setAttribute("aria-pressed", String(isAdmin));
-  submitButton.textContent = isAdmin ? "Admin Sign in" : "Sign in";
-  message.textContent = "";
+  const admin = mode === "admin";
+  staffFields.hidden = admin; adminFields.hidden = !admin;
+  staffTab.classList.toggle("active", !admin); adminTab.classList.toggle("active", admin);
+  staffTab.setAttribute("aria-pressed", String(!admin)); adminTab.setAttribute("aria-pressed", String(admin));
+  $("#submit-button").textContent = admin ? "Admin Sign in" : "Sign in";
+  loginMessage.textContent = "";
 }
 staffTab.addEventListener("click", () => setMode("staff"));
 adminTab.addEventListener("click", () => setMode("admin"));
 
-form.addEventListener("submit", async (event) => {
+loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  message.textContent = "Signing in…";
-  message.style.color = "";
-  const endpoint = loginMode === "admin" ? "/api/auth/admin-login" : "/api/auth/login";
+  loginMessage.textContent = "Signing in…";
+  const endpoint = loginMode === "admin" ? "/auth/admin-login" : "/auth/login";
   const body = loginMode === "admin"
-    ? {
-        phone: form.phone.value.trim(),
-        password: form.adminPassword.value,
-        secretCode: form.secretCode.value
-      }
-    : {
-        username: form.username.value.trim(),
-        password: form.password.value
-      };
+    ? { phone: loginForm.phone.value.trim(), password: loginForm.adminPassword.value, secretCode: loginForm.secretCode.value }
+    : { username: loginForm.username.value.trim(), password: loginForm.password.value };
   try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.message || "Login failed");
+    const data = await fetch("/api" + endpoint, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body) }).then(async r => { const d=await r.json(); if(!r.ok) throw new Error(d.message || "Login failed"); return d; });
     sessionStorage.setItem("bsa_token", data.token);
-    message.textContent = `Signed in as ${data.user.role}. Dashboard modules are being built next.`;
-    message.style.color = "#17633f";
-  } catch (error) {
-    message.textContent = error.message;
-    message.style.color = "#9a3e32";
-  }
+    currentUser = data.user;
+    await openPortal();
+  } catch (error) { loginMessage.textContent = error.message; loginMessage.style.color = "#a33c31"; }
 });
+
+function logout() {
+  sessionStorage.removeItem("bsa_token");
+  currentUser = null;
+  appView.hidden = true; loginView.hidden = false;
+  pageContent.innerHTML = "";
+}
+$("#logout-button").addEventListener("click", logout);
+$("#menu-toggle").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
+
+async function openPortal() {
+  const profile = await api("/academy/me");
+  currentUser = profile.user;
+  loginView.hidden = true; appView.hidden = false;
+  $("#user-name").textContent = currentUser.name || "Academy User";
+  navList.innerHTML = (menus[currentUser.role] || menus.student).map(([key,label]) => `<button type="button" class="nav-link" data-section="${key}"><span class="nav-mark"></span>${label}</button>`).join("");
+  await loadSection("dashboard");
+}
+navList.addEventListener("click", event => {
+  const button = event.target.closest("[data-section]");
+  if (button) loadSection(button.dataset.section);
+});
+function navActive(section) {
+  navList.querySelectorAll(".nav-link").forEach(el => el.classList.toggle("selected", el.dataset.section === section));
+}
+async function loadSection(section) {
+  activeSection = section; navActive(section);
+  $("#page-title").textContent = titles[section] || "Academy";
+  $("#sidebar").classList.remove("open");
+  pageContent.innerHTML = '<div class="loading">Loading…</div>';
+  try {
+    const renderers = {dashboard:renderDashboard,accounts:renderAccounts,students:renderStudents,coaches:renderCoaches,batches:renderBatches,attendance:renderAttendance,fees:renderFees,payments:renderPayments,settings:renderSettings,notices:renderNotices,results:renderResults,reports:renderReports,notifications:renderNotifications,profile:renderProfile};
+    await (renderers[section] || renderDashboard)();
+  } catch(error) { showError(error); }
+}
+function statCard(label,value,sub="") { return `<article class="stat-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><small>${escapeHtml(sub)}</small></article>`; }
+function table(headers, rows, empty="No records found") {
+  if (!rows.length) return `<div class="empty">${escapeHtml(empty)}</div>`;
+  return `<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${escapeHtml(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+}
+async function renderDashboard() {
+  const d = await api("/academy/dashboard");
+  if (d.role === "admin") {
+    const s=d.stats;
+    pageContent.innerHTML = `<div class="welcome"><div><p class="eyebrow">ACADEMY OVERVIEW</p><h2>Welcome, ${escapeHtml(currentUser.name)}</h2><p>Manage your academy from one place.</p></div><span class="role-pill">ADMIN</span></div>
+      <div class="stats-grid">${statCard("Active Students",s.students)}${statCard("Coaches",s.coaches)}${statCard("Active Batches",s.batches)}${statCard("Present Today",s.presentToday)}${statCard("Fees Collected",money(s.feesCollected),"Current month")}${statCard("Pending Payments",s.pendingPayments)}${statCard("Unpaid Fees",s.unpaidFees)}</div>
+      <div class="quick-grid"><button data-go="attendance">Mark Attendance</button><button data-go="fees">Generate Monthly Fees</button><button data-go="payments">Verify Payments</button><button data-go="accounts">Add Student / Coach</button></div><div class="panel"><h3>Academy management</h3><p class="muted">Attendance, student accounts, batches, monthly fees, QR payments, notices, tests, results and reports are available from the left menu.</p></div>`;
+  } else if (d.role === "coach") {
+    pageContent.innerHTML = `<div class="welcome"><div><p class="eyebrow">COACH PORTAL</p><h2>Hello, ${escapeHtml(currentUser.name)}</h2><p>Track your students and daily attendance.</p></div><span class="role-pill">COACH</span></div><div class="stats-grid">${statCard("Active Students",d.stats.students)}${statCard("Your Batches",d.stats.batches)}</div><div class="quick-grid"><button data-go="attendance">Take Attendance</button><button data-go="results">Add Test Result</button></div>`;
+  } else {
+    const fees=d.fees||[], paid=fees.filter(f=>f.status==="paid").length, unpaid=fees.filter(f=>["unpaid","pending"].includes(f.status)).length;
+    pageContent.innerHTML = `<div class="welcome"><div><p class="eyebrow">${d.role==="parent"?"PARENT PORTAL":"STUDENT PORTAL"}</p><h2>Welcome, ${escapeHtml(currentUser.name)}</h2><p>Here is your latest academy information.</p></div><span class="role-pill">${escapeHtml(d.role.toUpperCase())}</span></div><div class="stats-grid">${statCard("Attendance Records",d.attendance.length)}${statCard("Fees Paid",paid)}${statCard("Fees Due / Pending",unpaid)}</div><div class="panel"><h3>Recent attendance</h3>${table(["Date","Status"],d.attendance.slice(0,6).map(a=>`<tr><td>${escapeHtml(a.date)}</td><td><span class="status ${escapeHtml(a.status)}">${escapeHtml(a.status)}</span></td></tr>`))}</div><div class="panel"><h3>Latest notices</h3>${(d.notices||[]).map(n=>`<article class="notice"><strong>${escapeHtml(n.title)}</strong><p>${escapeHtml(n.body)}</p></article>`).join("")||'<div class="empty">No new notices</div>'}</div>`;
+  }
+}
+pageContent.addEventListener("click", async event => {
+  const go=event.target.closest("[data-go]"); if(go) return loadSection(go.dataset.go);
+  const action=event.target.closest("[data-action]");
+  if(!action) return;
+  try {
+    if(action.dataset.action==="review-payment") {
+      const status=action.dataset.status;
+      await api("/academy/payments/"+action.dataset.id+"/review",{method:"PATCH",body:JSON.stringify({status})});
+      await renderPayments();
+    } else if(action.dataset.action==="approve-result") {
+      await api("/academy/results/"+action.dataset.id+"/approve",{method:"PATCH",body:"{}"});
+      await renderResults();
+    } else if(action.dataset.action==="read-notice") {
+      await api("/academy/notifications/"+action.dataset.id+"/read",{method:"POST",body:"{}"});
+      await renderNotifications();
+    } else if(action.dataset.action==="qr-session") {
+      const data=await api("/academy/attendance/qr-session",{method:"POST",body:JSON.stringify({batch:$("#attendance-batch")?.value||null})});
+      $("#qr-output").innerHTML=`<img class="qr-image" alt="Attendance QR code" src="${data.qrDataUrl}"><p>Valid until ${dateLabel(data.expiresAt)} • 10 minutes</p><code>${escapeHtml(data.code)}</code></div>`;
+    }
+  } catch(error){showError(error);}
+});
+
+pageContent.addEventListener("submit", async event => {
+  const form=event.target.closest("form[data-form]");
+  if(!form) return;
+  event.preventDefault();
+  const action=form.dataset.form;
+  const values=Object.fromEntries(new FormData(form).entries());
+  const button=form.querySelector('button[type="submit"]'); if(button){button.disabled=true;button.textContent="Saving…";}
+  try {
+    if(action==="account") {
+      values.parentStudentIds=String(values.parentStudentIds||"").split(",").map(x=>x.trim()).filter(Boolean);
+      await api("/people",{method:"POST",body:JSON.stringify(values)});
+      form.reset(); alert("Account created successfully."); await renderAccounts();
+    } else if(action==="batch") {
+      await api("/academy/batches",{method:"POST",body:JSON.stringify(values)}); form.reset(); await renderBatches();
+    } else if(action==="attendance") {
+      await api("/academy/attendance",{method:"POST",body:JSON.stringify(values)}); alert("Attendance saved."); await renderAttendance();
+    } else if(action==="fee-generate") {
+      await api("/academy/fees/generate-month",{method:"POST",body:JSON.stringify(values)}); alert("Monthly fee generated for active students."); await renderFees();
+    } else if(action==="payment") {
+      await api("/academy/payments",{method:"POST",body:JSON.stringify(values)}); alert("Payment submitted for admin verification."); await renderFees();
+    } else if(action==="settings") {
+      await api("/academy/settings",{method:"PUT",body:JSON.stringify(values)}); alert("Settings saved."); await renderSettings();
+    } else if(action==="notice") {
+      await api("/academy/notices",{method:"POST",body:JSON.stringify(values)}); form.reset(); await renderNotices();
+    } else if(action==="assessment") {
+      await api("/academy/assessments",{method:"POST",body:JSON.stringify(values)}); form.reset(); await renderResults();
+    } else if(action==="result") {
+      await api("/academy/results",{method:"POST",body:JSON.stringify(values)}); form.reset(); alert("Result saved."); await renderResults();
+    }
+  } catch(error){showError(error);}
+  finally {if(button){button.disabled=false;button.textContent="Save";}}
+});
+
+async function getStudents() { const d=await api("/academy/students"); cachedStudents=d.students||[]; return cachedStudents; }
+async function getBatches() { const d=await api("/academy/batches"); cachedBatches=d.batches||[]; return cachedBatches; }
+function studentOptions(students) { return students.map(s=>`<option value="${s._id}">${escapeHtml(s.name)} ${s.studentId?"("+escapeHtml(s.studentId)+")":""}</option>`).join(""); }
+function batchOptions(batches) { return batches.map(b=>`<option value="${b._id}">${escapeHtml(b.name)}</option>`).join(""); }
+async function renderAccounts() {
+  const [people,students]=await Promise.all([api("/people"),getStudents()]);
+  const rows=people.users.map(u=>`<tr><td>${escapeHtml(u.name)}</td><td>${escapeHtml(u.username)}</td><td>${escapeHtml(u.role)}</td><td>${escapeHtml(u.phone||"—")}</td><td>${u.active?"Active":"Inactive"}</td></tr>`);
+  pageContent.innerHTML=`<div class="panel"><h3>Create login account</h3><form data-form="account" class="form-grid">
+    <label>Full name<input name="name" required></label><label>Username / Student ID<input name="username" required></label><label>Temporary password (10+ characters)<input name="password" type="password" minlength="10" required></label>
+    <label>Account type<select name="role"><option value="student">Student</option><option value="coach">Coach</option><option value="parent">Parent / Guardian</option></select></label>
+    <label>Mobile number<input name="phone"></label><label>Student ID (optional)<input name="studentId"></label><label>Guardian name<input name="guardianName"></label>
+    <label class="wide">Parent linked Student IDs (parent accounts only, comma separated Mongo IDs)<input name="parentStudentIds" placeholder="Paste student account IDs"></label>
+    <button type="submit" class="primary wide">Save</button></form></div><div class="panel"><h3>All accounts (${people.users.length})</h3>${table(["Name","Username","Role","Mobile","Status"],rows)}</div>`;
+}
+async function renderStudents() {
+  const students=await getStudents();
+  const rows=students.map(s=>{const wa=s.phone?`<a class="text-link" target="_blank" rel="noopener" href="https://wa.me/${String(s.phone).replace(/\D/g,"")}?text=${encodeURIComponent("Bolpur Sports Academy: Please check your monthly fee status.")}">WhatsApp reminder</a>`:"—";return `<tr><td>${escapeHtml(s.name)}</td><td>${escapeHtml(s.studentId||s.username)}</td><td>${escapeHtml(s.phone||"—")}</td><td>${escapeHtml(s.batch||"—")}</td><td>${wa}</td></tr>`;});
+  pageContent.innerHTML=`<div class="panel"><h3>Student directory</h3><p class="muted">Send a WhatsApp reminder when a fee is due.</p>${table(["Student","Student ID","Mobile","Batch","Reminder"],rows)}</div>`;
+}
+async function renderCoaches() {
+  const d=await api("/academy/coaches");
+  pageContent.innerHTML=`<div class="panel"><h3>Coaches (${d.coaches.length})</h3>${table(["Name","Username","Mobile"],d.coaches.map(c=>`<tr><td>${escapeHtml(c.name)}</td><td>${escapeHtml(c.username)}</td><td>${escapeHtml(c.phone||"—")}</td></tr>`))}</div><div class="hint">Create a coach account from Account Management.</div>`;
+}
+async function renderBatches() {
+  const batches=await getBatches();
+  const form=currentUser.role==="admin"?`<div class="panel"><h3>Create batch</h3><form data-form="batch" class="form-grid"><label>Batch name<input name="name" required></label><label>Sport / Activity<input name="sport" placeholder="Football, Gym, Karate…"></label><label>Coach ID (optional)<input name="coach"></label><label>Schedule<input name="schedule" placeholder="Mon-Wed-Fri, 5 PM"></label><button class="primary wide" type="submit">Save</button></form></div>`:"";
+  pageContent.innerHTML=form+`<div class="panel"><h3>Active batches</h3>${table(["Batch","Sport","Coach","Schedule"],batches.map(b=>`<tr><td>${escapeHtml(b.name)}</td><td>${escapeHtml(b.sport||"—")}</td><td>${escapeHtml(b.coach?.name||"—")}</td><td>${escapeHtml(b.schedule||"—")}</td></tr>`))}</div>`;
+}
+async function renderAttendance() {
+  if(currentUser.role==="student"||currentUser.role==="parent"){
+    const d=await api("/academy/dashboard");
+    pageContent.innerHTML=`<div class="panel"><h3>Attendance history</h3>${table(["Date","Status","Method"],d.attendance.map(a=>`<tr><td>${escapeHtml(a.date)}</td><td><span class="status ${escapeHtml(a.status)}">${escapeHtml(a.status)}</span></td><td>${escapeHtml(a.method||"manual")}</td></tr>`))}</div>`;return;
+  }
+  const [students,batches,attendance]=await Promise.all([getStudents(),getBatches(),api("/academy/attendance?date="+new Date().toISOString().slice(0,10))]);
+  const rows=attendance.attendance.map(a=>`<tr><td>${escapeHtml(a.student?.name||"—")}</td><td><span class="status ${escapeHtml(a.status)}">${escapeHtml(a.status)}</span></td><td>${escapeHtml(a.method)}</td></tr>`);
+  pageContent.innerHTML=`<div class="panel"><h3>Mark attendance</h3><form data-form="attendance" class="form-grid"><label>Student<select name="studentId" required>${studentOptions(students)}</select></label><label>Date<input name="date" type="date" value="${new Date().toISOString().slice(0,10)}" required></label><label>Status<select name="status"><option value="present">Present</option><option value="absent">Absent</option><option value="late">Late</option><option value="excused">Excused</option></select></label><label>Batch<select id="attendance-batch" name="batch"><option value="">Not selected</option>${batchOptions(batches)}</select></label><label class="wide">Note<input name="note"></label><button class="primary wide" type="submit">Save</button></form><button class="secondary" type="button" data-action="qr-session">Generate 10-minute QR attendance code</button><div id="qr-output" class="qr-output"></div></div><div class="panel"><h3>Today's register</h3>${table(["Student","Status","Method"],rows)}</div>`;
+}
+async function renderFees() {
+  const [d,settings]=await Promise.all([api("/academy/fees"),api("/academy/settings")]);
+  const admin=currentUser.role==="admin";
+  const feeRows=d.fees.map(f=>`<tr><td>${escapeHtml(f.student?.name||"My account")}</td><td>${String(f.month).padStart(2,"0")}/${f.year}</td><td>${money(f.amount)}</td><td><span class="status ${escapeHtml(f.status)}">${escapeHtml(f.status)}</span></td><td>${f.status==="unpaid"||f.status==="pending"?admin?"Awaiting payment":"<button class='tiny-btn' data-pay='${f._id}'>Submit payment</button>":"Paid"}</td></tr>`);
+  const generate=admin?`<div class="panel"><h3>Generate monthly fee for all students</h3><form data-form="fee-generate" class="form-grid"><label>Month<input name="month" type="number" min="1" max="12" value="${new Date().getMonth()+1}" required></label><label>Year<input name="year" type="number" value="${new Date().getFullYear()}" required></label><label>Fee amount (₹)<input name="amount" type="number" min="0" step="1" value="${settings.settings.monthlyGymFee||0}" required></label><label>Due date<input name="dueDate" type="date"></label><button class="primary wide" type="submit">Generate fees</button></form></div>`:"";
+  const qr=settings.settings.paymentQrUrl?`<div class="pay-qr"><img src="${escapeHtml(settings.settings.paymentQrUrl)}" alt="Academy payment QR"><div><strong>Academy payment QR</strong><p>${escapeHtml(settings.settings.upiId||"Scan to pay")}</p><small>After payment, submit your UTR/reference number for verification.</small></div></div>`:"<div class='hint'>Payment QR has not been added by the academy yet.</div>";
+  pageContent.innerHTML=generate+`<div class="panel"><h3>Monthly fee status</h3>${qr}${table(["Student","Month","Amount","Status","Action"],feeRows)}</div>`;
+}
+pageContent.addEventListener("click",async event=>{
+  const pay=event.target.closest("[data-pay]"); if(!pay)return;
+  const feeId=pay.dataset.pay;
+  const utr=prompt("Enter UTR / transaction reference number:");
+  if(!utr)return;
+  try{await api("/academy/payments",{method:"POST",body:JSON.stringify({feeId,utr})});alert("Payment sent for verification.");await renderFees();}catch(e){showError(e);}
+});
+async function renderPayments() {
+  const d=await api("/academy/payments");
+  const rows=d.payments.map(p=>`<tr><td>${escapeHtml(p.student?.name||"—")}</td><td>${p.fee?String(p.fee.month).padStart(2,"0")+"/"+p.fee.year:"—"}</td><td>${money(p.amount)}</td><td>${escapeHtml(p.utr)}</td><td><span class="status ${escapeHtml(p.status)}">${escapeHtml(p.status)}</span></td><td>${p.status==="pending"?`<button class="tiny-btn" data-action="review-payment" data-id="${p._id}" data-status="approved">Approve</button> <button class="tiny-btn danger" data-action="review-payment" data-id="${p._id}" data-status="rejected">Reject</button>`:"Reviewed"}</td></tr>`);
+  pageContent.innerHTML=`<div class="panel"><h3>Payment verification queue</h3><p class="muted">Check UTR/reference and receipt before approving. Approval marks the student's fee as PAID.</p>${table(["Student","Month","Amount","UTR","Status","Review"],rows)}</div>`;
+}
+async function renderSettings() {
+  const {settings:s}=await api("/academy/settings");
+  pageContent.innerHTML=`<div class="panel"><h3>Academy settings</h3><form data-form="settings" class="form-grid"><label>Academy name<input name="academyName" value="${escapeHtml(s.academyName)}"></label><label>UPI ID<input name="upiId" value="${escapeHtml(s.upiId)}" placeholder="academy@upi"></label><label>Monthly gym fee (₹)<input name="monthlyGymFee" type="number" min="0" value="${s.monthlyGymFee}"></label><label>Fee due day<input name="feeDueDay" type="number" min="1" max="28" value="${s.feeDueDay}"></label><label class="wide">Payment QR image secure URL<input name="paymentQrUrl" type="url" value="${escapeHtml(s.paymentQrUrl)}" placeholder="https://…"></label><button class="primary wide" type="submit">Save settings</button></form></div><div class="panel"><h3>Upload payment QR image</h3><form id="qr-upload-form"><label>Select QR image (PNG/JPG/WEBP, max 5 MB)<input type="file" name="image" accept="image/png,image/jpeg,image/webp" required></label><button class="primary" type="submit">Upload QR image</button><p class="muted">Cloudinary must be configured in private hosting settings for image upload.</p></form>${s.paymentQrUrl?`<img class="qr-image" src="${escapeHtml(s.paymentQrUrl)}" alt="Current academy payment QR">`:""}</div>`;
+  $("#qr-upload-form").addEventListener("submit",async e=>{e.preventDefault();const fd=new FormData(e.target);try{await api("/academy/settings/payment-qr",{method:"POST",body:fd});alert("Payment QR uploaded.");await renderSettings();}catch(error){showError(error);}});
+}
+async function renderNotices() {
+  const d=await api("/academy/notices");
+  const form=currentUser.role==="admin"?`<div class="panel"><h3>Publish notice</h3><form data-form="notice" class="form-grid"><label>Title<input name="title" required></label><label>Audience<select name="audience"><option value="all">Everyone</option><option value="student">Students</option><option value="parent">Parents</option><option value="coach">Coaches</option></select></label><label class="wide">Message<textarea name="body" rows="4" required></textarea></label><button class="primary wide" type="submit">Publish notice</button></form></div>`:"";
+  pageContent.innerHTML=form+`<div class="panel"><h3>Academy notices</h3>${d.notices.map(n=>`<article class="notice"><div class="notice-head"><strong>${escapeHtml(n.title)}</strong><small>${dateLabel(n.createdAt)}</small></div><p>${escapeHtml(n.body)}</p></article>`).join("")||'<div class="empty">No notices published</div>'}</div>`;
+}
+async function renderResults() {
+  const [assessments,results,students]=await Promise.all([api("/academy/assessments"),api("/academy/results"),currentUser.role==="admin"||currentUser.role==="coach"?getStudents():Promise.resolve([])]);
+  const form=(currentUser.role==="admin"||currentUser.role==="coach")?`<div class="panel"><h3>Create test / assessment</h3><form data-form="assessment" class="form-grid"><label>Test title<input name="title" required></label><label>Sport<input name="sport"></label><label>Date<input name="date" type="date" required></label><label class="wide">Description<input name="description"></label><button class="primary wide" type="submit">Create test</button></form></div>${assessments.assessments.length?`<div class="panel"><h3>Add student result</h3><form data-form="result" class="form-grid"><label>Assessment<select name="assessmentId">${assessments.assessments.map(a=>`<option value="${a._id}">${escapeHtml(a.title)}</option>`).join("")}</select></label><label>Student<select name="studentId">${studentOptions(students)}</select></label><label>Score<input name="score" type="number" min="0" required></label><label>Maximum score<input name="maxScore" type="number" min="1" value="100" required></label><label>Rank (optional)<input name="rank" type="number" min="1"></label><label>Note<input name="note"></label><button class="primary wide" type="submit">Save result</button></form></div>`:""}":"";
+  const resultRows=results.results.filter(r=>currentUser.role==="admin"||currentUser.role==="coach"||r.approved).map(r=>`<tr><td>${escapeHtml(r.student?.name||"—")}</td><td>${escapeHtml(r.assessment?.title||"—")}</td><td>${r.score}/${r.maxScore}</td><td>${r.rank||"—"}</td><td>${r.approved?"Published":"Pending"}</td><td>${currentUser.role==="admin"&&!r.approved?`<button class="tiny-btn" data-action="approve-result" data-id="${r._id}">Approve</button>`:""}</td></tr>`);
+  pageContent.innerHTML=form+`<div class="panel"><h3>Tests & results</h3><div class="subheading">Scheduled tests</div>${assessments.assessments.map(a=>`<div class="notice"><strong>${escapeHtml(a.title)}</strong><small>${escapeHtml(a.sport)} • ${escapeHtml(a.date)}</small><p>${escapeHtml(a.description)}</p></div>`).join("")||'<div class="empty">No tests added</div>'}<div class="subheading">Student results & leaderboard</div>${table(["Student","Test","Score","Rank","Status",""],resultRows)}</div>`;
+}
+async function renderReports() {
+  const d=await api("/academy/reports/summary");
+  pageContent.innerHTML=`<div class="panel"><h3>Reports & analytics</h3><p class="muted">Current reporting period: ${escapeHtml(d.from)} to ${escapeHtml(d.to)}</p><div class="stats-grid">${statCard("Active Students",d.activeStudents)}${statCard("Attendance Entries",(d.attendance||[]).reduce((s,x)=>s+x.count,0))}${statCard("Fee Records",(d.fees||[]).reduce((s,x)=>s+x.count,0))}${statCard("Payments",(d.payments||[]).reduce((s,x)=>s+x.count,0))}</div><h4>Attendance breakdown</h4>${table(["Status","Count"],(d.attendance||[]).map(x=>`<tr><td>${escapeHtml(x._id)}</td><td>${x.count}</td></tr>`))}<h4>Fee breakdown</h4>${table(["Status","Total","Records"],(d.fees||[]).map(x=>`<tr><td>${escapeHtml(x._id)}</td><td>${money(x.total)}</td><td>${x.count}</td></tr>`))}<h4>Payment breakdown</h4>${table(["Status","Total","Records"],(d.payments||[]).map(x=>`<tr><td>${escapeHtml(x._id)}</td><td>${money(x.total)}</td><td>${x.count}</td></tr>`))}</div>`;
+}
+async function renderNotifications() {
+  const d=await api("/academy/notifications");
+  pageContent.innerHTML=`<div class="panel"><h3>Notifications</h3>${d.notifications.map(n=>`<article class="notice ${n.readBy?.includes(currentUser.id)?"read":""}"><div class="notice-head"><strong>${escapeHtml(n.title)}</strong><small>${dateLabel(n.createdAt)}</small></div><p>${escapeHtml(n.body)}</p><button class="tiny-btn" data-action="read-notice" data-id="${n._id}">Mark read</button></article>`).join("")||'<div class="empty">No notifications yet</div>'}</div>`;
+}
+async function renderProfile() {
+  const d=await api("/academy/me");
+  pageContent.innerHTML=`<div class="panel profile-card"><div class="profile-avatar">${escapeHtml((d.user.name||"B").slice(0,1).toUpperCase())}</div><h2>${escapeHtml(d.user.name)}</h2><span class="role-pill">${escapeHtml(d.user.role.toUpperCase())}</span><div class="profile-lines"><p><b>Username:</b> ${escapeHtml(d.user.username)}</p><p><b>Mobile:</b> ${escapeHtml(d.user.phone||"—")}</p><p><b>Student ID:</b> ${escapeHtml(d.user.studentId||"—")}</p><p><b>Batch:</b> ${escapeHtml(d.user.batch||"—")}</p></div>${(d.children||[]).map(c=>`<div class="notice"><b>Child:</b> ${escapeHtml(c.name)} • ${escapeHtml(c.studentId||"")}</div>`).join("")}</div>`;
+}
+
+if (token()) openPortal().catch(error=>{console.error(error);logout();});
+const qrCode = new URLSearchParams(location.search).get("attendance");
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/service-worker.js").catch(()=>{});
