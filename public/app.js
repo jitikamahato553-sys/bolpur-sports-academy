@@ -92,6 +92,7 @@ async function openPortal() {
   loginView.hidden = true; appView.hidden = false;
   $("#user-name").textContent = currentUser.name || "Academy User";
   navList.innerHTML = (menus[currentUser.role] || menus.student).map(([key,label]) => `<button type="button" class="nav-link" data-section="${key}"><span class="nav-mark"></span>${label}</button>`).join("");
+  renderMobileDock();
   await loadSection("dashboard");
   if (qrCode && ["student", "parent"].includes(currentUser.role)) {
     try {
@@ -109,6 +110,40 @@ navList.addEventListener("click", event => {
   const button = event.target.closest("[data-section]");
   if (button) loadSection(button.dataset.section);
 });
+function renderMobileDock() {
+  const dock = document.getElementById('mobile-dock');
+  const submenu = document.getElementById('mobile-submenu');
+  if (!dock || !submenu) return;
+  const role = currentUser?.role || 'student';
+  const groups = role === 'admin' ? [
+    {key:'home',label:'Home',icon:'⌂',section:'dashboard'},
+    {key:'academy',label:'Academy',icon:'♜',items:[['accounts','Login Accounts'],['students','Students'],['attendance','Attendance'],['events','Events'],['notices','Notices'],['results','Tests & Results']]},
+    {key:'payments',label:'Payments',icon:'₹',items:[['fees','Monthly Fees'],['payments','Payment Approval'],['settings','Payment QR & Settings']]},
+    {key:'more',label:'More',icon:'•••',items:[['reports','Reports'],['notifications','Notifications']]}
+  ] : role === 'coach' ? [
+    {key:'home',label:'Home',icon:'⌂',section:'dashboard'},
+    {key:'academy',label:'Academy',icon:'♜',items:[['students','Students'],['batches','Batches'],['attendance','Attendance'],['results','Tests & Results'],['notices','Notices']]},
+    {key:'payments',label:'Payments',icon:'₹',items:[['fees','Fees']]},
+    {key:'more',label:'More',icon:'•••',items:[['notifications','Notifications']]}
+  ] : [
+    {key:'home',label:'Home',icon:'⌂',section:'dashboard'},
+    {key:'attendance',label:'Attendance',icon:'▦',section:'attendance'},
+    {key:'payments',label:'Payments',icon:'₹',section:'fees'},
+    {key:'more',label:'More',icon:'•••',items:[['notices','Notices'],['results','Results'],['notifications','Notifications'],['profile','My Profile']]}
+  ];
+  dock.hidden = false;
+  dock.innerHTML = groups.map(g => '<button type="button" class="dock-item" data-dock="'+g.key+'"><span class="dock-icon">'+g.icon+'</span><span>'+g.label+'</span></button>').join('');
+  dock.onclick = event => {
+    const button = event.target.closest('[data-dock]'); if (!button) return;
+    const group = groups.find(g => g.key === button.dataset.dock); if (!group) return;
+    dock.querySelectorAll('.dock-item').forEach(b => b.classList.toggle('active', b === button));
+    if (group.section) { submenu.hidden = true; loadSection(group.section); return; }
+    submenu.innerHTML = '<div class="submenu-head"><strong>'+group.label+'</strong><button type="button" class="submenu-close">×</button></div><div class="submenu-grid">'+group.items.map(item => '<button type="button" class="submenu-link" data-section="'+item[0]+'">'+item[1]+'<span>›</span></button>').join('')+'</div>';
+    submenu.hidden = false;
+    submenu.querySelector('.submenu-close').onclick = () => submenu.hidden = true;
+    submenu.querySelectorAll('[data-section]').forEach(item => item.onclick = () => { submenu.hidden = true; loadSection(item.dataset.section); });
+  };
+}
 function navActive(section) {
   navList.querySelectorAll(".nav-link").forEach(el => el.classList.toggle("selected", el.dataset.section === section));
 }
@@ -116,6 +151,7 @@ async function loadSection(section) {
   activeSection = section; navActive(section);
   $("#page-title").textContent = titles[section] || "Academy";
   $("#sidebar").classList.remove("open");
+  if ($("#mobile-submenu")) $("#mobile-submenu").hidden = true;
   pageContent.innerHTML = '<div class="loading">Loading…</div>';
   try {
     const renderers = {dashboard:renderDashboard,accounts:renderAccounts,students:renderStudents,attendance:renderAttendance,fees:renderFees,payments:renderPayments,events:renderEvents,settings:renderSettings,notices:renderNotices,results:renderResults,reports:renderReports,notifications:renderNotifications,profile:renderProfile};
@@ -360,9 +396,10 @@ async function renderSettings() {
   $("#qr-upload-form").addEventListener("submit",async e=>{e.preventDefault();const fd=new FormData(e.target);try{await api("/academy/settings/payment-qr",{method:"POST",body:fd});alert("Payment QR uploaded.");await renderSettings();}catch(error){showError(error);}});
 }
 async function renderNotices() {
-  const d=await api("/academy/notices");
-  const form=currentUser.role==="admin"?`<div class="panel"><h3>Publish notice</h3><form data-form="notice" class="form-grid"><label>Title<input name="title" required></label><label>Audience<select name="audience"><option value="all">Everyone</option><option value="student">Students</option><option value="parent">Parents</option><option value="coach">Coaches</option></select></label><label class="wide">Message<textarea name="body" rows="4" required></textarea></label><button class="primary wide" type="submit">Publish notice</button></form></div>`:"";
-  pageContent.innerHTML=form+`<div class="panel"><h3>Academy notices</h3>${d.notices.map(n=>`<article class="notice"><div class="notice-head"><strong>${escapeHtml(n.title)}</strong><small>${dateLabel(n.createdAt)}</small></div><p>${escapeHtml(n.body)}</p></article>`).join("")||'<div class="empty">No notices published</div>'}</div>`;
+  const d = await api('/academy/notices');
+  const form = currentUser.role === 'admin' ? `<div class="panel"><h3>Publish notice</h3><form data-form="notice" class="form-grid"><label>Title<input name="title" required></label><label>Audience<select name="audience"><option value="all">Everyone</option><option value="student">Students</option><option value="parent">Parents</option><option value="coach">Coaches</option></select></label><label class="wide">Message<textarea name="body" rows="4" required></textarea></label><button class="primary wide" type="submit">Publish notice</button></form></div>` : '';
+  const cards = d.notices.map(n => `<article class="notice-card"><div class="notice-card-top"><span class="notice-symbol">!</span><small>${dateLabel(n.createdAt)}</small></div><strong>${escapeHtml(n.title)}</strong><p>${escapeHtml(n.body)}</p><span class="notice-card-foot">ACADEMY UPDATE <b>›</b></span></article>`).join('') || '<div class="empty">No notices published</div>';
+  pageContent.innerHTML = form + `<div class="panel"><h3>Academy notices</h3><div class="notice-card-list">${cards}</div></div>`;
 }
 async function renderResults() {
   const isStaff = currentUser.role === "admin" || currentUser.role === "coach";
@@ -389,8 +426,12 @@ async function renderReports() {
   pageContent.innerHTML=`<div class="panel"><h3>Reports & analytics</h3><p class="muted">Current reporting period: ${escapeHtml(d.from)} to ${escapeHtml(d.to)}</p><div class="stats-grid">${statCard("Active Students",d.activeStudents)}${statCard("Attendance Entries",(d.attendance||[]).reduce((s,x)=>s+x.count,0))}${statCard("Fee Records",(d.fees||[]).reduce((s,x)=>s+x.count,0))}${statCard("Payments",(d.payments||[]).reduce((s,x)=>s+x.count,0))}</div><h4>Attendance breakdown</h4>${table(["Status","Count"],(d.attendance||[]).map(x=>`<tr><td>${escapeHtml(x._id)}</td><td>${x.count}</td></tr>`))}<h4>Fee breakdown</h4>${table(["Status","Total","Records"],(d.fees||[]).map(x=>`<tr><td>${escapeHtml(x._id)}</td><td>${money(x.total)}</td><td>${x.count}</td></tr>`))}<h4>Payment breakdown</h4>${table(["Status","Total","Records"],(d.payments||[]).map(x=>`<tr><td>${escapeHtml(x._id)}</td><td>${money(x.total)}</td><td>${x.count}</td></tr>`))}</div>`;
 }
 async function renderNotifications() {
-  const d=await api("/academy/notifications");
-  pageContent.innerHTML=`<div class="panel"><h3>Notifications</h3>${d.notifications.map(n=>`<article class="notice ${n.readBy?.includes(currentUser.id)?"read":""}"><div class="notice-head"><strong>${escapeHtml(n.title)}</strong><small>${dateLabel(n.createdAt)}</small></div><p>${escapeHtml(n.body)}</p><button class="tiny-btn" data-action="read-notice" data-id="${n._id}">Mark read</button></article>`).join("")||'<div class="empty">No notifications yet</div>'}</div>`;
+  const d = await api('/academy/notifications');
+  const cards = d.notifications.map(n => {
+    const read = n.readBy?.includes(currentUser.id);
+    return `<article class="notice-card ${read ? 'read' : ''}"><div class="notice-card-top"><span class="notice-symbol">!</span><small>${dateLabel(n.createdAt)}</small></div><strong>${escapeHtml(n.title)}</strong><p>${escapeHtml(n.body)}</p><button class="notice-action" data-action="read-notice" data-id="${n._id}">${read ? 'Read' : 'Mark as read'} <span>›</span></button></article>`;
+  }).join('') || '<div class="empty">No notifications yet</div>';
+  pageContent.innerHTML = `<div class="panel"><h3>Notifications</h3><div class="notice-card-list">${cards}</div></div>`;
 }
 async function renderProfile() {
   const d=await api("/academy/me");
