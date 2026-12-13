@@ -4,26 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#103d2e">
-  <meta name="description" content="Bolpur Sports Academy Management">
+  <meta name="description" content="Bolpur Sports Academy Management Portal">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/styles.css">
   <title>Bolpur Sports Academy</title>
 </head>
 <body>
-  <main class="shell">
+  <main class="login-shell" id="login-view">
     <header class="brand"><div class="crest">BSA</div><div><p class="eyebrow">SPORTS • DISCIPLINE • EXCELLENCE</p><h1>Bolpur Sports Academy</h1></div></header>
-    <section class="panel">
+    <section class="panel login-panel">
       <p class="eyebrow">ACADEMY PORTAL</p>
       <h2>Welcome back</h2>
-      <p class="muted">Choose your secure sign-in area.</p>
+      <p class="muted">Sign in to view your academy portal.</p>
       <div class="login-tabs" role="group" aria-label="Login type">
-        <button type="button" id="staff-tab" class="tab active" aria-pressed="true">Coach / Student</button>
+        <button type="button" id="staff-tab" class="tab active" aria-pressed="true">Coach / Student / Parent</button>
         <button type="button" id="admin-tab" class="tab" aria-pressed="false">Admin Login</button>
       </div>
       <form id="login-form">
         <div id="staff-fields">
-          <label for="username">Username</label><input id="username" name="username" autocomplete="username">
-          <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password">
+          <label for="username">Username / Student ID</label><input id="username" name="username" autocomplete="username" required>
+          <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
         </div>
         <div id="admin-fields" hidden>
           <label for="phone">Admin Mobile Number</label><input id="phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="15">
@@ -31,11 +31,23 @@
           <label for="secret-code">Secret Code</label><input id="secret-code" name="secretCode" type="password" autocomplete="off">
         </div>
         <button type="submit" id="submit-button">Sign in</button>
-        <p id="message" class="message" role="status" aria-live="polite"></p>
+        <p id="login-message" class="message" role="status" aria-live="polite"></p>
       </form>
     </section>
     <footer>Bolpur, Birbhum • West Bengal</footer>
   </main>
+
+  <div class="app" id="app-view" hidden>
+    <aside class="sidebar" id="sidebar">
+      <div class="side-brand"><div class="crest">BSA</div><div><strong>Bolpur Sports</strong><small>ACADEMY PORTAL</small></div></div>
+      <nav id="nav-list" aria-label="Main navigation"></nav>
+      <button class="logout-btn" id="logout-button" type="button">Sign out</button>
+    </aside>
+    <main class="main-area">
+      <header class="topbar"><button class="menu-toggle" id="menu-toggle" type="button" aria-label="Open menu">☰</button><div><p class="eyebrow">BOLPUR • BIRBHUM</p><h1 id="page-title">Dashboard</h1></div><div class="user-chip"><span class="user-dot"></span><span id="user-name">User</span></div></header>
+      <section class="content" id="page-content"><div class="loading">Loading academy portal…</div></section>
+    </main>
+  </div>
   <script src="/app.js"></script>
   <script>if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/service-worker.js").catch(() => {}));</script>
 </body>
