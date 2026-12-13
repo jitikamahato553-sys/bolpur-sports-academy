@@ -9,7 +9,7 @@ const pageContent = $("#page-content");
 const navList = $("#nav-list");
 const loginHeading = $("#login-heading");
 const loginDescription = $("#login-description");
-const isAdminPath = location.pathname.replace(/\\/+$/, "") === "/admin";
+const isAdminPath = location.pathname.replace(/\/+$/, "") === "/admin";
 let loginMode = isAdminPath ? "admin" : "staff";
 let currentUser = null;
 let activeSection = "dashboard";
