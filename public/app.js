@@ -135,7 +135,12 @@ pageContent.addEventListener("click", async event => {
   const action=event.target.closest("[data-action]");
   if(!action) return;
   try {
-    if(action.dataset.action==="download-backup") {\n      const backup=await api("/academy/backup/export");\n      const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});\n      const url=URL.createObjectURL(blob);\n      const link=document.createElement("a"); link.href=url; link.download="bolpur-academy-backup.json"; link.click(); URL.revokeObjectURL(url);\n    } else if(action.dataset.action==="reset-password") {
+    if(action.dataset.action==="download-backup") {
+      const backup=await api("/academy/backup/export");
+      const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});
+      const url=URL.createObjectURL(blob);
+      const link=document.createElement("a"); link.href=url; link.download="bolpur-academy-backup.json"; link.click(); URL.revokeObjectURL(url);
+    } else if(action.dataset.action==="reset-password") {
       const password=prompt("Enter a new password (at least 10 characters):");
       if(!password)return;
       await api("/people/"+action.dataset.id+"/password",{method:"PATCH",body:JSON.stringify({password})});
