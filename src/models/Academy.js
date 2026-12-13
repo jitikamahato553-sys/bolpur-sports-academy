@@ -52,6 +52,16 @@ const noticeSchema = new Schema({
   createdBy: { type: String, required: true }
 }, { timestamps: true });
 
+const eventSchema = new Schema({
+  title: { type: String, required: true, trim: true, maxlength: 160 },
+  date: { type: String, required: true, index: true },
+  time: { type: String, trim: true, default: "" },
+  location: { type: String, trim: true, maxlength: 160, default: "" },
+  description: { type: String, maxlength: 2000, default: "" },
+  createdBy: { type: String, required: true },
+  active: { type: Boolean, default: true }
+}, { timestamps: true });
+
 const assessmentSchema = new Schema({
   title: { type: String, required: true, trim: true, maxlength: 160 },
   sport: { type: String, trim: true, default: "" },
@@ -103,7 +113,7 @@ module.exports = {
   Batch: mongoose.models.Batch || mongoose.model("Batch", batchSchema),
   Fee: mongoose.models.Fee || mongoose.model("Fee", feeSchema),
   Payment: mongoose.models.Payment || mongoose.model("Payment", paymentSchema),
-  Notice: mongoose.models.Notice || mongoose.model("Notice", noticeSchema),
+  Notice: mongoose.models.Notice || mongoose.model("Notice", noticeSchema),\n  Event: mongoose.models.AcademyEvent || mongoose.model("AcademyEvent", eventSchema),
   Assessment: mongoose.models.Assessment || mongoose.model("Assessment", assessmentSchema),
   Result: mongoose.models.Result || mongoose.model("Result", resultSchema),
   Notification: mongoose.models.Notification || mongoose.model("Notification", notificationSchema),
