@@ -17,12 +17,12 @@ let cachedStudents = [];
 let cachedBatches = [];
 
 const menus = {
-  admin: [["dashboard","Dashboard"],["accounts","Accounts"],["students","Students"],["coaches","Coaches"],["batches","Batches"],["attendance","Attendance"],["fees","Monthly Fees"],["payments","Payments"],["settings","QR & Settings"],["notices","Notices"],["results","Tests & Results"],["reports","Reports"],["notifications","Notifications"]],
+  admin: [["dashboard","Home — Overview"],["accounts","Login Accounts — Create / Reset"],["students","Student List"],["attendance","Daily Attendance"],["fees","Monthly Fees"],["payments","Payment Approval"],["events","Events — Programs"],["notices","Notices — Announcements"],["results","Tests & Results"],["reports","Reports"],["settings","Payment QR & Academy Settings"],["notifications","Notifications"]],
   coach: [["dashboard","Dashboard"],["students","Students"],["batches","Batches"],["attendance","Attendance"],["results","Tests & Results"],["notices","Notices"],["notifications","Notifications"]],
   student: [["dashboard","Dashboard"],["attendance","My Attendance"],["fees","Monthly Fees"],["notices","Notices"],["results","My Results"],["notifications","Notifications"],["profile","My Profile"]],
   parent: [["dashboard","Dashboard"],["attendance","Child Attendance"],["fees","Monthly Fees"],["notices","Notices"],["results","Test Results"],["notifications","Notifications"],["profile","Child Profile"]]
 };
-const titles = {dashboard:"Dashboard",accounts:"Account Management",students:"Students",coaches:"Coaches",batches:"Batches",attendance:"Attendance",fees:"Monthly Gym Fees",payments:"Payment Verification",settings:"Payment QR & Settings",notices:"Academy Notices",results:"Tests & Results",reports:"Reports & Analytics",notifications:"Notifications",profile:"My Profile"};
+const titles = {dashboard:"Academy Overview",accounts:"Create / Manage Login Accounts",students:"Student List",coaches:"Coaches",batches:"Batches",attendance:"Daily Attendance",fees:"Monthly Gym Fees",payments:"Payment Approval",events:"Academy Events & Programs",settings:"Payment QR & Academy Settings",notices:"Notices & Announcements",results:"Tests & Results",reports:"Reports & Analytics",notifications:"Notifications",profile:"My Profile"};
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -117,7 +117,7 @@ async function loadSection(section) {
   $("#sidebar").classList.remove("open");
   pageContent.innerHTML = '<div class="loading">Loading…</div>';
   try {
-    const renderers = {dashboard:renderDashboard,accounts:renderAccounts,students:renderStudents,coaches:renderCoaches,batches:renderBatches,attendance:renderAttendance,fees:renderFees,payments:renderPayments,settings:renderSettings,notices:renderNotices,results:renderResults,reports:renderReports,notifications:renderNotifications,profile:renderProfile};
+    const renderers = {dashboard:renderDashboard,accounts:renderAccounts,students:renderStudents,attendance:renderAttendance,fees:renderFees,payments:renderPayments,events:renderEvents,settings:renderSettings,notices:renderNotices,results:renderResults,reports:renderReports,notifications:renderNotifications,profile:renderProfile};
     await (renderers[section] || renderDashboard)();
   } catch(error) { showError(error); }
 }
@@ -132,7 +132,7 @@ async function renderDashboard() {
     const s=d.stats;
     pageContent.innerHTML = `<div class="welcome"><div><p class="eyebrow">ACADEMY OVERVIEW</p><h2>Welcome, ${escapeHtml(currentUser.name)}</h2><p>Manage your academy from one place.</p></div><span class="role-pill">ADMIN</span></div>
       <div class="stats-grid">${statCard("Active Students",s.students)}${statCard("Coaches",s.coaches)}${statCard("Active Batches",s.batches)}${statCard("Present Today",s.presentToday)}${statCard("Fees Collected",money(s.feesCollected),"Current month")}${statCard("Pending Payments",s.pendingPayments)}${statCard("Unpaid Fees",s.unpaidFees)}</div>
-      <div class="quick-grid"><button data-go="attendance">Mark Attendance</button><button data-go="fees">Generate Monthly Fees</button><button data-go="payments">Verify Payments</button><button data-go="accounts">Add Student / Coach</button></div><div class="panel"><h3>Academy management</h3><p class="muted">Attendance, student accounts, batches, monthly fees, QR payments, notices, tests, results and reports are available from the left menu.</p></div>`;
+      <div class="quick-grid"><button data-go="attendance">Take Attendance</button><button data-go="fees">Create Monthly Fees</button><button data-go="payments">Approve Payments</button><button data-go="accounts">Create Login Account</button><button data-go="events">Add Academy Event</button></div><div class="panel"><h3>What each section does</h3><p class="muted"><b>Login Accounts:</b> create student, coach or parent login and reset passwords. <b>Student List:</b> view student details. <b>Daily Attendance:</b> mark attendance and create QR. <b>Monthly Fees:</b> create monthly fee records. <b>Payment Approval:</b> check UTR and approve/reject payments. <b>Events:</b> publish academy programs and competitions. <b>Notices:</b> send announcements. <b>Tests & Results:</b> enter scores and publish results. <b>Reports:</b> view attendance and fee summaries. <b>Payment QR & Settings:</b> update UPI QR and academy fee settings.</p></div>`;
   } else if (d.role === "coach") {
     pageContent.innerHTML = `<div class="welcome"><div><p class="eyebrow">COACH PORTAL</p><h2>Hello, ${escapeHtml(currentUser.name)}</h2><p>Track your students and daily attendance.</p></div><span class="role-pill">COACH</span></div><div class="stats-grid">${statCard("Active Students",d.stats.students)}${statCard("Your Batches",d.stats.batches)}</div><div class="quick-grid"><button data-go="attendance">Take Attendance</button><button data-go="results">Add Test Result</button></div>`;
   } else {
@@ -194,7 +194,7 @@ pageContent.addEventListener("submit", async event => {
       await api("/academy/payments",{method:"POST",body:JSON.stringify(values)}); alert("Payment submitted for admin verification."); await renderFees();
     } else if(action==="settings") {
       await api("/academy/settings",{method:"PUT",body:JSON.stringify(values)}); alert("Settings saved."); await renderSettings();
-    } else if(action==="notice") {
+    } else if(action==="event") {\n      await api("/academy/events",{method:"POST",body:JSON.stringify(values)}); form.reset(); alert("Event published."); await renderEvents();\n    } else if(action==="notice") {
       await api("/academy/notices",{method:"POST",body:JSON.stringify(values)}); form.reset(); await renderNotices();
     } else if(action==="assessment") {
       await api("/academy/assessments",{method:"POST",body:JSON.stringify(values)}); form.reset(); await renderResults();
@@ -259,6 +259,18 @@ pageContent.addEventListener("click",async event=>{
   const receiptUrl=prompt("Optional receipt screenshot URL (leave blank if none):")||"";
   try{await api("/academy/payments",{method:"POST",body:JSON.stringify({feeId,utr,receiptUrl})});alert("Payment sent for verification.");await renderFees();}catch(e){showError(e);}
 });
+async function renderEvents() {
+  const d = await api("/academy/events");
+  const form = currentUser.role === "admin" ? `<div class="panel"><h3>Add new event / program</h3><p class="muted">Add a tournament, sports day, competition, holiday program or academy function. Students and parents can view published events.</p><form data-form="event" class="form-grid">
+    <label>Event name<input name="title" required maxlength="160" placeholder="Annual Sports Day"></label>
+    <label>Event date<input name="date" type="date" required></label>
+    <label>Start time<input name="time" type="time"></label>
+    <label>Place / venue<input name="location" maxlength="160" placeholder="Academy ground"></label>
+    <label class="wide">Details<textarea name="description" rows="3" maxlength="2000" placeholder="Event details, instructions and who can participate"></textarea></label>
+    <button class="primary wide" type="submit">Publish Event</button></form></div>` : "";
+  const events = (d.events || []).map(e => `<article class="notice"><div class="notice-head"><strong>${escapeHtml(e.title)}</strong><small>${dateLabel(e.date)}</small></div><p><b>${escapeHtml(e.time || "Time to be announced")}</b> • ${escapeHtml(e.location || "Venue to be announced")}</p><p>${escapeHtml(e.description || "No extra details.")}</p></article>`).join("") || '<div class="empty">No events have been published yet.</div>';
+  pageContent.innerHTML = form + `<div class="panel"><h3>Academy events & programs</h3>${events}</div>`;
+}
 async function renderPayments() {
   const d=await api("/academy/payments");
   const rows=d.payments.map(p=>`<tr><td>${escapeHtml(p.student?.name||"—")}</td><td>${p.fee?String(p.fee.month).padStart(2,"0")+"/"+p.fee.year:"—"}</td><td>${money(p.amount)}</td><td>${escapeHtml(p.utr)}</td><td><span class="status ${escapeHtml(p.status)}">${escapeHtml(p.status)}</span></td><td>${p.status==="pending"?`<button class="tiny-btn" data-action="review-payment" data-id="${p._id}" data-status="approved">Approve</button> <button class="tiny-btn danger" data-action="review-payment" data-id="${p._id}" data-status="rejected">Reject</button>`:"Reviewed"}</td></tr>`);
