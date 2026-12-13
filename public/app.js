@@ -285,6 +285,19 @@ pageContent.addEventListener("submit", async event => {
       await api("/academy/assessments",{method:"POST",body:JSON.stringify(values)}); form.reset(); await renderResults();
     } else if(action==="result") {
       await api("/academy/results",{method:"POST",body:JSON.stringify(values)}); form.reset(); alert("Result saved."); await renderResults();
+    } else if(action==="student-result") {
+      const selected = form.elements.assessmentId.selectedOptions[0];
+      let raw = String(values.metricValue || "").trim();
+      if (selected?.dataset.metric === "time" && selected?.dataset.unit === "sec" && raw.includes(":")) {
+        const parts = raw.split(":");
+        if (parts.length !== 2 || !/^\\d+(?:\\.\\d+)?$/.test(parts[0]) || !/^\\d{1,2}(?:\\.\\d+)?$/.test(parts[1]) || Number(parts[1]) >= 60) throw new Error("Enter time as minutes:seconds, for example 6:25.");
+        values.metricValue = Number(parts[0]) * 60 + Number(parts[1]);
+      } else {
+        values.metricValue = Number(raw);
+      }
+      if (!Number.isFinite(values.metricValue) || values.metricValue < 0) throw new Error("Enter a valid performance value.");
+      await api("/academy/results/self",{method:"POST",body:JSON.stringify({assessmentId:values.assessmentId,metricValue:values.metricValue})});
+      form.reset(); alert("Your performance was submitted. It will enter Top 10 after admin approval."); await renderResults();
     }
   } catch(error){showError(error);}
   finally {if(button){button.disabled=false;button.textContent="Save";}}
@@ -470,6 +483,11 @@ async function renderResults() {
         <label class="wide">Coach note<input name="note" maxlength="1000" placeholder="Technique, condition or remarks"></label>
         <button class="primary wide" type="submit">Save Performance</button></form></div>`;
     }
+  } else if (currentUser.role === "student" && assessments.assessments.length) {
+    form += `<div class="panel"><h3>Submit Your Event Performance</h3><p class="muted">Choose an event published by the academy and enter your own result. Time events accept seconds or minutes:seconds (example: 6:25).</p><form data-form="student-result" class="form-grid">
+      <label class="wide">Available event<select name="assessmentId" id="student-assessment">${assessments.assessments.map(a => `<option value="${a._id}" data-metric="${escapeHtml(a.metricType || "score")}" data-unit="${escapeHtml(a.unit || "points")}" data-title="${escapeHtml(a.title)}">${escapeHtml(a.title)} • ${dateLabel(a.date)}</option>`).join("")}</select></label>
+      <label class="wide" id="student-performance-label">Your performance<input name="metricValue" id="student-performance-value" type="text" inputmode="decimal" required placeholder="Enter your result"><small class="muted" id="student-performance-hint">Enter your own result accurately.</small></label>
+      <button class="primary wide" type="submit">Submit My Performance</button></form><p class="hint">Your result will appear in your history immediately. Admin approval is required before it changes the public Top 10 ranking.</p></div>`;
   }
   const ordered = (results.results || []).filter(r => isStaff || r.approved).slice().sort((a,b) => String(a.assessment?.date || a.createdAt || "").localeCompare(String(b.assessment?.date || b.createdAt || "")));
   const lastByEvent = new Map();
@@ -525,6 +543,27 @@ async function renderResults() {
   };
   eventSelect?.addEventListener("change", updateCustom);
   updateCustom();
+  const studentEventSelect = $("#student-assessment");
+  const updateStudentMetric = () => {
+    const option = studentEventSelect?.selectedOptions?.[0];
+    const metric = option?.dataset.metric || "score";
+    const unit = option?.dataset.unit || "points";
+    const title = option?.dataset.title || "event";
+    const input = $("#student-performance-value");
+    const label = $("#student-performance-label");
+    const hint = $("#student-performance-hint");
+    if (!input || !label || !hint) return;
+    label.firstChild.textContent = "Your " + title + " performance";
+    if (metric === "time" && unit === "sec") {
+      input.placeholder = "e.g. 6:25 or 385";
+      hint.textContent = "Enter minutes:seconds (6:25) or total seconds. Lower time is better.";
+    } else {
+      input.placeholder = "Enter value in " + unit;
+      hint.textContent = "Enter your result in " + unit + ".";
+    }
+  };
+  studentEventSelect?.addEventListener("change", updateStudentMetric);
+  updateStudentMetric();
 }
 async function renderReports() {
   const d=await api("/academy/reports/summary");
