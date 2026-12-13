@@ -279,7 +279,7 @@ pageContent.addEventListener("submit", async event => {
       const custom = values.eventKey === "custom";
       values.title = custom ? String(values.customEvent || "").trim() : selected.dataset.title;
       if (!values.title) throw new Error("Enter a name for the custom event.");
-      if (custom) { values.metricType = values.customMetricType || "score"; values.unit = String(values.customUnit || "points").trim(); values.better = values.customBetter || "higher"; }
+      if (custom) { values.eventKey = values.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); values.metricType = values.customMetricType || "score"; values.unit = String(values.customUnit || "points").trim(); values.better = values.customBetter || "higher"; }
       values.sport = "Athletics";
       delete values.customEvent; delete values.customMetricType; delete values.customUnit; delete values.customBetter;
       await api("/academy/assessments",{method:"POST",body:JSON.stringify(values)}); form.reset(); await renderResults();
