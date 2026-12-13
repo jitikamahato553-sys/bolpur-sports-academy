@@ -17,8 +17,13 @@ router.post("/", async (req, res) => {
       return res.status(400).json({ message: "Name, username, password and coach/student/parent role are required" });
     }
     if (String(password).length < 10) return res.status(400).json({ message: "Password must be at least 10 characters" });
-    if (role === "parent" && (!Array.isArray(parentStudentIds) || parentStudentIds.length === 0 || parentStudentIds.some(id => !/^[a-f0-9]{24}$/i.test(String(id))))) {
-      return res.status(400).json({ message: "Select at least one valid linked student for a parent account" });
+    let linkedStudents = [];
+    if (role === "parent") {
+      if (!Array.isArray(parentStudentIds) || parentStudentIds.length === 0) return res.status(400).json({ message: "Enter at least one linked Student ID or username for the parent account" });
+      const objectIds = parentStudentIds.filter(id => /^[a-f0-9]{24}$/i.test(String(id)));
+      const usernames = parentStudentIds.map(id => String(id).trim().toLowerCase());
+      linkedStudents = await User.find({ role: "student", $or: [{ _id: { $in: objectIds } }, { studentId: { $in: parentStudentIds } }, { username: { $in: usernames } }] }).select("_id");
+      if (!linkedStudents.length) return res.status(400).json({ message: "No student matched the Student ID or username entered" });
     }
     const passwordHash = await bcrypt.hash(String(password), 12);
     const user = await User.create({ name, username, passwordHash, role, phone, batch, studentId, guardianName, parentStudentIds: role === "parent" ? linkedStudents.map(student => student._id) : [] });
