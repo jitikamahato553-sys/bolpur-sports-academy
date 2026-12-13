@@ -31,7 +31,7 @@ function money(value) { return "₹" + Number(value || 0).toLocaleString("en-IN"
 function dateLabel(value) { return value ? new Date(value).toLocaleDateString("en-IN") : "—"; }
 function token() { return ""; }
 async function api(path, options = {}) {
-  const headers = { ...(options.headers || {}) };
+  const headers = { ...(options.headers || {}), "X-Portal-Role": isAdminPath ? "admin" : "staff" };
   if (options.body && !(options.body instanceof FormData)) headers["Content-Type"] = "application/json";
   const response = await fetch("/api" + path, { ...options, headers, credentials: "same-origin" });
   const data = await response.json().catch(() => ({}));
@@ -70,14 +70,14 @@ loginForm.addEventListener("submit", async (event) => {
     ? { phone: loginForm.phone.value.trim(), password: loginForm.adminPassword.value, secretCode: loginForm.secretCode.value }
     : { username: loginForm.username.value.trim(), password: loginForm.password.value };
   try {
-    const data = await fetch("/api" + endpoint, { method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body) }).then(async r => { const d=await r.json(); if(!r.ok) throw new Error(d.message || "Login failed"); return d; });
+    const data = await fetch("/api" + endpoint, { method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json","X-Portal-Role":loginMode === "admin" ? "admin" : "staff"}, body:JSON.stringify(body) }).then(async r => { const d=await r.json(); if(!r.ok) throw new Error(d.message || "Login failed"); return d; });
     currentUser = data.user;
     await openPortal();
   } catch (error) { loginMessage.textContent = error.message; loginMessage.style.color = "#a33c31"; }
 });
 
 function logout() {
-  fetch("/api/auth/logout",{method:"POST",credentials:"same-origin"}).catch(()=>{});
+  fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",headers:{"X-Portal-Role":isAdminPath ? "admin" : "staff"}}).catch(()=>{});
   currentUser = null;
   appView.hidden = true; loginView.hidden = false;
   pageContent.innerHTML = "";
