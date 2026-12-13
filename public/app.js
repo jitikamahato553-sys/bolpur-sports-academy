@@ -300,7 +300,7 @@ pageContent.addEventListener("submit", async event => {
       let raw = String(values.metricValue || "").trim();
       if (selected?.dataset.metric === "time" && selected?.dataset.unit === "sec" && raw.includes(":")) {
         const parts = raw.split(":");
-        if (parts.length !== 2 || !/^\\d+(?:\\.\\d+)?$/.test(parts[0]) || !/^\\d{1,2}(?:\\.\\d+)?$/.test(parts[1]) || Number(parts[1]) >= 60) throw new Error("Enter time as minutes:seconds, for example 6:25.");
+        if (parts.length !== 2 || !/^\d+(?:\.\d+)?$/.test(parts[0]) || !/^\d{1,2}(?:\.\d+)?$/.test(parts[1]) || Number(parts[1]) >= 60) throw new Error("Enter time as minutes:seconds, for example 6:25.");
         values.metricValue = Number(parts[0]) * 60 + Number(parts[1]);
       } else {
         values.metricValue = Number(raw);
