@@ -9,7 +9,9 @@
     "dev": "node --watch server.js",
     "check": "node --check server.js && node --check public/app.js && node --check src/routes/auth.js && node --check src/routes/people.js && node --check src/routes/academy.js && node --check src/models/Academy.js"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "cloudinary": "^2.5.1",
@@ -21,6 +23,7 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "9.13.4",
     "multer": "^2.0.2",
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "cookie-parser": "^1.4.7"
   }
 }
