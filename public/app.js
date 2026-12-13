@@ -54,6 +54,16 @@ function escapeHtml(value) {
 }
 function money(value) { return "₹" + Number(value || 0).toLocaleString("en-IN"); }
 function dateLabel(value) { return value ? new Date(value).toLocaleDateString("en-IN") : "—"; }
+function performanceLabel(value, metricType, unit) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "—";
+  if (metricType === "time" && unit === "sec") {
+    const minutes = Math.floor(number / 60);
+    const seconds = (number - minutes * 60).toFixed(2).padStart(5, "0");
+    return minutes + ":" + seconds;
+  }
+  return number + " " + unit;
+}
 function token() { return ""; }
 async function api(path, options = {}) {
   const headers = { ...(options.headers || {}), "X-Portal-Role": isAdminPath ? "admin" : "staff" };
@@ -510,17 +520,17 @@ async function renderResults() {
       improvement = Math.abs(delta) < 0.000001 ? "No change" : (delta > 0 ? "Improved " : "Declined ") + Math.abs(delta).toFixed(2) + " " + unit + (pct ? " (" + pct.toFixed(1) + "%)" : "");
     }
     lastByEvent.set(key, {value, date:assessment.date});
-    return `<tr><td>${escapeHtml(r.student?.name || "—")}</td><td>${escapeHtml(assessment.title || "—")}</td><td>${dateLabel(assessment.date)}</td><td><b>${Number.isFinite(value) ? value : "—"} ${escapeHtml(unit)}</b></td><td>${escapeHtml(improvement)}</td><td>${r.approved ? "Published" : "Pending"}</td><td>${isAdmin && !r.approved ? `<button class="tiny-btn" data-action="approve-result" data-id="${r._id}">Approve</button>` : ""}</td></tr>`;
+    return `<tr><td>${escapeHtml(r.student?.name || "—")}</td><td>${escapeHtml(assessment.title || "—")}</td><td>${dateLabel(assessment.date)}</td><td><b>${escapeHtml(performanceLabel(value, metricType, unit))}</b></td><td>${escapeHtml(improvement)}</td><td>${r.approved ? "Published" : "Pending"}</td><td>${isAdmin && !r.approved ? `<button class="tiny-btn" data-action="approve-result" data-id="${r._id}">Approve</button>` : ""}</td></tr>`;
   });
   const progressRows = [...progressGroups.values()].map(p => {
     const delta = p.better === "lower" ? p.first - p.latest : p.latest - p.first;
     const pct = p.first > 0 ? Math.abs(delta / p.first * 100) : 0;
     const label = Math.abs(delta) < 0.000001 ? "No change" : (delta > 0 ? "Improved " : "Declined ") + Math.abs(delta).toFixed(2) + " " + p.unit + (pct ? " (" + pct.toFixed(1) + "%)" : "");
-    return `<tr><td>${escapeHtml(p.student)}</td><td>${escapeHtml(p.event)}</td><td>${p.first} ${escapeHtml(p.unit)}</td><td>${p.latest} ${escapeHtml(p.unit)}</td><td class="${delta > 0 ? "progress-up" : delta < 0 ? "progress-down" : ""}">${escapeHtml(label)}</td></tr>`;
+    return `<tr><td>${escapeHtml(p.student)}</td><td>${escapeHtml(p.event)}</td><td>${escapeHtml(performanceLabel(p.first, p.better === "lower" ? "time" : "score", p.unit))}</td><td>${escapeHtml(performanceLabel(p.latest, p.better === "lower" ? "time" : "score", p.unit))}</td><td class="${delta > 0 ? "progress-up" : delta < 0 ? "progress-down" : ""}">${escapeHtml(label)}</td></tr>`;
   }).join("");
   const tests = assessments.assessments.map(a => `<article class="event-card"><div class="event-card-head"><div><strong>${escapeHtml(a.title)}</strong><small>${escapeHtml(a.sport || "Athletics")} • ${dateLabel(a.date)} • ${escapeHtml(a.metricType || "score")} (${escapeHtml(a.unit || "points")})</small></div>${isAdmin ? `<button class="tiny-btn danger" data-action="delete-assessment" data-id="${a._id}">Delete</button>` : ""}</div><p>${escapeHtml(a.description || "Performance test")}</p></article>`).join("") || "<div class=empty>No active tests added</div>";
   const rankingCards = (rankings.rankings || []).map(group => {
-    const rows = group.leaderboard.map(row => `<tr><td>#${row.rank}</td><td>${escapeHtml(row.name)}</td><td><b>${row.value} ${escapeHtml(group.unit)}</b></td><td>${row.attempts}</td></tr>`).join("");
+    const rows = group.leaderboard.map(row => `<tr><td>#${row.rank}</td><td>${escapeHtml(row.name)}</td><td><b>${escapeHtml(performanceLabel(row.value, group.metricType, group.unit))}</b></td><td>${row.attempts}</td></tr>`).join("");
     return `<div class="ranking-card"><div class="ranking-card-head"><strong>${escapeHtml(group.title)}</strong><span>TOP 10</span></div>${table(["Rank","Student","Best performance","Tests"], rows)}</div>`;
   }).join("") || '<div class="empty">Top 10 rankings will appear after approved results are added.</div>';
   const catalogCards = ATHLETIC_EVENTS.filter(e => e.key !== "custom").map(e => `<div class="event-catalog-item"><strong>${escapeHtml(e.title)}</strong><small>${escapeHtml(e.metric === "time" ? (e.better === "lower" ? "Fastest time wins" : "Longest hold wins") : e.metric === "distance" ? "Longest distance wins" : "Most repetitions wins")} • ${escapeHtml(e.unit)}</small></div>`).join("");
