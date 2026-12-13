@@ -64,10 +64,15 @@ const eventSchema = new Schema({
 
 const assessmentSchema = new Schema({
   title: { type: String, required: true, trim: true, maxlength: 160 },
-  sport: { type: String, trim: true, default: "" },
-  date: { type: String, required: true },
+  sport: { type: String, trim: true, default: "Athletics" },
+  eventKey: { type: String, trim: true, lowercase: true, index: true, default: "" },
+  metricType: { type: String, enum: ["time", "distance", "reps", "score"], default: "score" },
+  unit: { type: String, trim: true, maxlength: 20, default: "points" },
+  better: { type: String, enum: ["lower", "higher"], default: "higher" },
+  date: { type: String, required: true, index: true },
   description: { type: String, maxlength: 2000, default: "" },
-  createdBy: { type: String, required: true }
+  createdBy: { type: String, required: true },
+  active: { type: Boolean, default: true, index: true }
 }, { timestamps: true });
 
 const resultSchema = new Schema({
@@ -75,6 +80,7 @@ const resultSchema = new Schema({
   student: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
   score: { type: Number, min: 0, required: true },
   maxScore: { type: Number, min: 0, required: true },
+  metricValue: { type: Number, min: 0, default: null },
   rank: { type: Number, min: 1, default: null },
   note: { type: String, maxlength: 1000, default: "" },
   approved: { type: Boolean, default: false }
