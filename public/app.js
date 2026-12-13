@@ -45,6 +45,12 @@ function setMode(mode) {
   const admin = mode === "admin";
   staffFields.hidden = admin;
   adminFields.hidden = !admin;
+  // Hidden required controls still block native form submission in browsers.
+  loginForm.username.required = !admin;
+  loginForm.password.required = !admin;
+  loginForm.phone.required = admin;
+  loginForm.adminPassword.required = admin;
+  loginForm.secretCode.required = admin;
   loginHeading.textContent = admin ? "Admin Login" : "Welcome back";
   loginDescription.textContent = admin ? "Authorized academy administrators only." : "Coach, student and parent sign in.";
   $("#submit-button").textContent = admin ? "Open Admin Dashboard" : "Sign in";
@@ -60,7 +66,7 @@ loginForm.addEventListener("submit", async (event) => {
     ? { phone: loginForm.phone.value.trim(), password: loginForm.adminPassword.value, secretCode: loginForm.secretCode.value }
     : { username: loginForm.username.value.trim(), password: loginForm.password.value };
   try {
-    const data = await fetch("/api" + endpoint, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body) }).then(async r => { const d=await r.json(); if(!r.ok) throw new Error(d.message || "Login failed"); return d; });
+    const data = await fetch("/api" + endpoint, { method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body) }).then(async r => { const d=await r.json(); if(!r.ok) throw new Error(d.message || "Login failed"); return d; });
     currentUser = data.user;
     await openPortal();
   } catch (error) { loginMessage.textContent = error.message; loginMessage.style.color = "#a33c31"; }
