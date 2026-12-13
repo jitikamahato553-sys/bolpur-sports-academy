@@ -190,7 +190,10 @@ pageContent.addEventListener("submit", async event => {
     } else if(action==="batch") {
       await api("/academy/batches",{method:"POST",body:JSON.stringify(values)}); form.reset(); await renderBatches();
     } else if(action==="attendance") {
-      await api("/academy/attendance",{method:"POST",body:JSON.stringify(values)}); alert("Attendance saved."); await renderAttendance();
+      const saved=await api("/academy/attendance",{method:"POST",body:JSON.stringify(values)});
+      const alertStatus=saved.guardianAlert?.status;
+      alert("Attendance saved."+(values.status==="absent"?(alertStatus==="sent"?" Guardian WhatsApp alert sent.":alertStatus==="not_configured"?" Guardian WhatsApp alert not sent: WhatsApp API is not configured yet.":alertStatus==="failed"?" Attendance saved, but WhatsApp sending failed.":""):""));
+      await renderAttendance();
     } else if(action==="fee-generate") {
       await api("/academy/fees/generate-month",{method:"POST",body:JSON.stringify(values)}); alert("Monthly fee generated for active students."); await renderFees();
     } else if(action==="payment") {
@@ -222,7 +225,19 @@ async function renderAccounts() {
     <label>Account type<select name="role" id="account-role"><option value="student">Student</option><option value="coach">Coach</option><option value="parent">Parent / Guardian</option></select></label>
     <label id="account-username-field" hidden>Username (coach/parent)<input name="username" placeholder="Enter login username"></label>
     <label>Temporary password (10+ characters)<input name="password" type="password" minlength="10" required></label>
-    <label>Mobile number<input name="phone"></label><label>Guardian name<input name="guardianName"></label>
+    <label>Student mobile number<input name="phone" type="tel" placeholder="Optional"></label>
+    <div class="wide" id="student-details-fields"><p class="subheading">Student & parent / guardian details</p>
+      <div class="form-grid">
+        <label>Father's name<input name="fatherName" maxlength="100"></label>
+        <label>Mother's name<input name="motherName" maxlength="100"></label>
+        <label>Guardian WhatsApp number<input name="guardianWhatsApp" type="tel" placeholder="91XXXXXXXXXX"></label>
+        <label>Date of birth<input name="dateOfBirth" type="date"></label>
+        <label>Gender<select name="gender"><option value="">Select gender</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select></label>
+        <label>Batch / Group<input name="batch" placeholder="e.g. U-14 Football"></label>
+        <label class="wide">Full home address<textarea name="address" rows="2" maxlength="500"></textarea></label>
+      </div>
+      <p class="hint">Father or mother name, guardian WhatsApp number, date of birth, gender and address are required for student registration. Absence alert will be sent to this WhatsApp number when WhatsApp API is configured.</p>
+    </div>
     <label class="wide" id="account-parent-links" hidden>Linked Student ID / username (parent only)<input name="parentStudentIds" placeholder="Paste student ID"></label>
     <p class="hint wide" id="student-id-help">Student ID will be generated automatically after saving, in the format BSA-X7K-0041.</p>
     <button type="submit" class="primary wide">Save</button></form></div><div class="panel"><h3>All accounts (${people.users.length})</h3>${table(["Name","Login ID","Role","Mobile","Status",""],rows)}</div>`;
@@ -230,6 +245,7 @@ async function renderAccounts() {
   const usernameField=document.getElementById("account-username-field");
   const parentLinks=document.getElementById("account-parent-links");
   const studentHelp=document.getElementById("student-id-help");
+  const studentDetails=document.getElementById("student-details-fields");
   const updateAccountFields=()=>{
     const role=roleSelect.value;
     usernameField.hidden=role==="student";
@@ -237,14 +253,16 @@ async function renderAccounts() {
     parentLinks.hidden=role!=="parent";
     parentLinks.querySelector("input").required=role==="parent";
     studentHelp.hidden=role!=="student";
+    studentDetails.hidden=role!=="student";
+    studentDetails.querySelectorAll("input,select,textarea").forEach(field=>{field.required=role==="student" && ["guardianWhatsApp","dateOfBirth","gender","address"].includes(field.name);});
   };
   roleSelect.addEventListener("change",updateAccountFields);
   updateAccountFields();
 }
 async function renderStudents() {
   const students=await getStudents();
-  const rows=students.map(s=>{const wa=s.phone?`<a class="text-link" target="_blank" rel="noopener" href="https://wa.me/${String(s.phone).replace(/\D/g,"")}?text=${encodeURIComponent("Bolpur Sports Academy: Please check your monthly fee status.")}">WhatsApp reminder</a>`:"—";return `<tr><td>${escapeHtml(s.name)}</td><td>${escapeHtml(s.studentId||s.username)}</td><td>${escapeHtml(s.phone||"—")}</td><td>${escapeHtml(s.batch||"—")}</td><td>${wa}</td></tr>`;});
-  pageContent.innerHTML=`<div class="panel"><h3>Student directory</h3><p class="muted">Send a WhatsApp reminder when a fee is due.</p>${table(["Student","Student ID","Mobile","Batch","Reminder"],rows)}</div>`;
+  const rows=students.map(s=>{const wa=s.guardianWhatsApp?`<a class="text-link" target="_blank" rel="noopener" href="https://wa.me/${String(s.phone).replace(/\D/g,"")}?text=${encodeURIComponent("Bolpur Sports Academy: Please check your monthly fee status.")}">WhatsApp reminder</a>`:"—";return `<tr><td>${escapeHtml(s.name)}</td><td>${escapeHtml(s.studentId||s.username)}</td><td>${escapeHtml(s.guardianName||s.fatherName||s.motherName||"—")}</td><td>${escapeHtml(s.guardianWhatsApp||"—")}</td><td>${escapeHtml(s.batch||"—")}</td><td>${wa}</td></tr>`;});
+  pageContent.innerHTML=`<div class="panel"><h3>Student directory</h3><p class="muted">Guardian contact and WhatsApp details for attendance alerts.</p>${table(["Student","Student ID","Parent / Guardian","Guardian WhatsApp","Batch","Reminder"],rows)}</div>`;
 }
 async function renderCoaches() {
   const d=await api("/academy/coaches");
