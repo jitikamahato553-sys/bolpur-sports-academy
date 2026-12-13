@@ -3,7 +3,8 @@ const jwt = require("jsonwebtoken");
 module.exports = function requireAuth(allowedRoles = []) {
   return (req, res, next) => {
     const header = req.headers.authorization || "";
-    const token = header.startsWith("Bearer ") ? header.slice(7) : null;
+    const bearer = header.startsWith("Bearer ") ? header.slice(7) : null;
+    const token = req.cookies?.bsa_session || bearer;
     if (!token) return res.status(401).json({ message: "Login required" });
     try {
       const payload = jwt.verify(token, process.env.JWT_SECRET, {
