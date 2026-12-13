@@ -9,7 +9,7 @@ const User = require("../models/User");
 const { Attendance, Batch, Fee, Payment, Notice, Assessment, Result, Notification, Settings, QrSession } = require("../models/Academy");
 
 router.use(requireAuth(["admin", "coach", "student", "parent"]));
-const qrUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 }, fileFilter: (_req, file, cb) => cb(null, /^image\\/(png|jpeg|webp)$/.test(file.mimetype)) });
+const qrUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 }, fileFilter: (_req, file, cb) => cb(null, ["image/png", "image/jpeg", "image/webp"].includes(file.mimetype)) });
 const adminOnly = (req, res, next) => req.user.role === "admin" ? next() : res.status(403).json({ message: "Admin access required" });
 const staffOnly = (req, res, next) => ["admin", "coach"].includes(req.user.role) ? next() : res.status(403).json({ message: "Coach or admin access required" });
 const idOf = (req) => req.user.sub;
@@ -127,8 +127,8 @@ router.post("/attendance/qr-session", staffOnly, async (req, res) => {
   const code = crypto.randomBytes(18).toString("hex");
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
   const session = await QrSession.create({ code, batch: req.body?.batch && isId(req.body.batch) ? req.body.batch : null, expiresAt, createdBy: idOf(req) });
-  const origin = process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || "";
-  const checkinUrl = `${origin}/?attendance=${code}`;
+  const origin = process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get("host")}`;
+  const checkinUrl = `${origin.replace(/\\/$/, "")}/?attendance=${code}`;
   const qrDataUrl = await QRCode.toDataURL(checkinUrl || `BSA-ATTENDANCE:${code}`);
   res.status(201).json({ code, expiresAt, qrDataUrl, checkinUrl: checkinUrl || null });
 });
@@ -321,7 +321,7 @@ router.post("/settings/payment-qr", adminOnly, qrUpload.single("image"), async (
 router.get("/reports/summary", adminOnly, async (req, res) => {
   const from = String(req.query.from || new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10));
   const to = String(req.query.to || new Date().toISOString().slice(0, 10));
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(from) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(to) || from > to) return res.status(400).json({ message: "Choose a valid date range" });
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(from) || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(to) || from > to) return res.status(400).json({ message: "Choose a valid date range" });
   const [attendance, fees, payments, students] = await Promise.all([
     Attendance.aggregate([{ $match: { date: { $gte: from, $lte: to } } }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
     Fee.aggregate([{ $match: { year: { $gte: Number(from.slice(0, 4)), $lte: Number(to.slice(0, 4)) } } }, { $group: { _id: "$status", total: { $sum: "$amount" }, count: { $sum: 1 } } }]),
