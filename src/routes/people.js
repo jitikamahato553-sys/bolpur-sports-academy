@@ -21,7 +21,7 @@ router.post("/", async (req, res) => {
       return res.status(400).json({ message: "Select at least one valid linked student for a parent account" });
     }
     const passwordHash = await bcrypt.hash(String(password), 12);
-    const user = await User.create({ name, username, passwordHash, role, phone, batch, studentId, guardianName, parentStudentIds: role === "parent" ? parentStudentIds : [] });
+    const user = await User.create({ name, username, passwordHash, role, phone, batch, studentId, guardianName, parentStudentIds: role === "parent" ? linkedStudents.map(student => student._id) : [] });
     res.status(201).json({ user: { id: user.id, name: user.name, username: user.username, role: user.role } });
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ message: "That username or student ID is already in use" });
