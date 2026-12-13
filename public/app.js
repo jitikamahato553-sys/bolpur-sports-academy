@@ -23,6 +23,30 @@ const menus = {
   student: [["dashboard","Dashboard"],["attendance","My Attendance"],["fees","Monthly Fees"],["notices","Notices"],["results","My Results"],["notifications","Notifications"],["profile","My Profile"]],
   parent: [["dashboard","Dashboard"],["attendance","Child Attendance"],["fees","Monthly Fees"],["notices","Notices"],["results","Test Results"],["notifications","Notifications"],["profile","Child Profile"]]
 };
+const ATHLETIC_EVENTS = [
+  {key:"50m",title:"50 Meter Sprint",metric:"time",unit:"sec",better:"lower"},
+  {key:"100m",title:"100 Meter Sprint",metric:"time",unit:"sec",better:"lower"},
+  {key:"200m",title:"200 Meter Sprint",metric:"time",unit:"sec",better:"lower"},
+  {key:"400m",title:"400 Meter Run",metric:"time",unit:"sec",better:"lower"},
+  {key:"800m",title:"800 Meter Run",metric:"time",unit:"sec",better:"lower"},
+  {key:"1500m",title:"1500 Meter Run",metric:"time",unit:"sec",better:"lower"},
+  {key:"1600m",title:"1600 Meter Run",metric:"time",unit:"sec",better:"lower"},
+  {key:"3000m",title:"3000 Meter Run",metric:"time",unit:"sec",better:"lower"},
+  {key:"5000m",title:"5000 Meter Run",metric:"time",unit:"sec",better:"lower"},
+  {key:"4x100-relay",title:"4 × 100 Meter Relay",metric:"time",unit:"sec",better:"lower"},
+  {key:"4x400-relay",title:"4 × 400 Meter Relay",metric:"time",unit:"sec",better:"lower"},
+  {key:"long-jump",title:"Long Jump",metric:"distance",unit:"m",better:"higher"},
+  {key:"high-jump",title:"High Jump",metric:"distance",unit:"m",better:"higher"},
+  {key:"triple-jump",title:"Triple Jump",metric:"distance",unit:"m",better:"higher"},
+  {key:"shot-put",title:"Shot Put",metric:"distance",unit:"m",better:"higher"},
+  {key:"discus",title:"Discus Throw",metric:"distance",unit:"m",better:"higher"},
+  {key:"javelin",title:"Javelin Throw",metric:"distance",unit:"m",better:"higher"},
+  {key:"push-ups",title:"Push-ups",metric:"reps",unit:"reps",better:"higher"},
+  {key:"sit-ups",title:"Sit-ups",metric:"reps",unit:"reps",better:"higher"},
+  {key:"plank",title:"Plank Hold",metric:"time",unit:"sec",better:"higher"},
+  {key:"shuttle-run",title:"Shuttle Run",metric:"time",unit:"sec",better:"lower"},
+  {key:"custom",title:"Custom Event",metric:"score",unit:"points",better:"higher"}
+];
 const titles = {dashboard:"Academy Overview",accounts:"Create / Manage Login Accounts",students:"Student List",coaches:"Coaches",batches:"Batches",attendance:"Daily Attendance",fees:"Monthly Gym Fees",payments:"Payment Approval",events:"Academy Events & Programs",settings:"Payment QR & Academy Settings",notices:"Notices & Announcements",results:"Tests & Results",reports:"Reports & Analytics",notifications:"Notifications",profile:"My Profile"};
 
 function escapeHtml(value) {
@@ -200,6 +224,14 @@ pageContent.addEventListener("click", async event => {
     } else if(action.dataset.action==="approve-result") {
       await api("/academy/results/"+action.dataset.id+"/approve",{method:"PATCH",body:"{}"});
       await renderResults();
+    } else if(action.dataset.action==="delete-event") {
+      if (!confirm("Delete only this selected academy event?")) return;
+      await api("/academy/events/"+action.dataset.id,{method:"DELETE"});
+      await renderEvents();
+    } else if(action.dataset.action==="delete-assessment") {
+      if (!confirm("Remove only this selected test from active events? Saved student performance history will remain.")) return;
+      await api("/academy/assessments/"+action.dataset.id,{method:"DELETE"});
+      await renderResults();
     } else if(action.dataset.action==="read-notice") {
       await api("/academy/notifications/"+action.dataset.id+"/read",{method:"POST",body:"{}"});
       await renderNotifications();
@@ -243,6 +275,13 @@ pageContent.addEventListener("submit", async event => {
     } else if(action==="notice") {
       await api("/academy/notices",{method:"POST",body:JSON.stringify(values)}); form.reset(); await renderNotices();
     } else if(action==="assessment") {
+      const selected = form.elements.eventKey.selectedOptions[0];
+      const custom = values.eventKey === "custom";
+      values.title = custom ? String(values.customEvent || "").trim() : selected.dataset.title;
+      if (!values.title) throw new Error("Enter a name for the custom event.");
+      if (custom) { values.eventKey = values.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); values.metricType = values.customMetricType || "score"; values.unit = String(values.customUnit || "points").trim(); values.better = values.customBetter || "higher"; }
+      values.sport = "Athletics";
+      delete values.customEvent; delete values.customMetricType; delete values.customUnit; delete values.customBetter;
       await api("/academy/assessments",{method:"POST",body:JSON.stringify(values)}); form.reset(); await renderResults();
     } else if(action==="result") {
       await api("/academy/results",{method:"POST",body:JSON.stringify(values)}); form.reset(); alert("Result saved."); await renderResults();
@@ -375,15 +414,16 @@ pageContent.addEventListener("click",async event=>{
 });
 async function renderEvents() {
   const d = await api("/academy/events");
-  const form = currentUser.role === "admin" ? `<div class="panel"><h3>Add new event / program</h3><p class="muted">Add a tournament, sports day, competition, holiday program or academy function. Students and parents can view published events.</p><form data-form="event" class="form-grid">
+  const isAdmin = currentUser.role === "admin";
+  const form = isAdmin ? `<div class="panel"><h3>Add new event / program</h3><p class="muted">Add tournaments, sports days, competitions, academy functions and other events.</p><form data-form="event" class="form-grid">
     <label>Event name<input name="title" required maxlength="160" placeholder="Annual Sports Day"></label>
     <label>Event date<input name="date" type="date" required></label>
     <label>Start time<input name="time" type="time"></label>
     <label>Place / venue<input name="location" maxlength="160" placeholder="Academy ground"></label>
-    <label class="wide">Details<textarea name="description" rows="3" maxlength="2000" placeholder="Event details, instructions and who can participate"></textarea></label>
-    <button class="primary wide" type="submit">Publish Event</button></form></div>` : "";
-  const events = (d.events || []).map(e => `<article class="notice"><div class="notice-head"><strong>${escapeHtml(e.title)}</strong><small>${dateLabel(e.date)}</small></div><p><b>${escapeHtml(e.time || "Time to be announced")}</b> • ${escapeHtml(e.location || "Venue to be announced")}</p><p>${escapeHtml(e.description || "No extra details.")}</p></article>`).join("") || '<div class="empty">No events have been published yet.</div>';
-  pageContent.innerHTML = form + `<div class="panel"><h3>Academy events & programs</h3>${events}</div>`;
+    <label class="wide">Details<textarea name="description" rows="3" maxlength="2000" placeholder="Event details and who can participate"></textarea></label>
+    <button class="primary wide" type="submit">Add Event</button></form></div>` : "";
+  const events = (d.events || []).map(e => `<article class="event-card"><div class="event-card-head"><div><strong>${escapeHtml(e.title)}</strong><small>${dateLabel(e.date)}</small></div>${isAdmin ? `<button class="tiny-btn danger" data-action="delete-event" data-id="${e._id}">Delete</button>` : ""}</div><p><b>${escapeHtml(e.time || "Time to be announced")}</b> • ${escapeHtml(e.location || "Venue to be announced")}</p><p>${escapeHtml(e.description || "No extra details.")}</p></article>`).join("") || '<div class="empty">No events have been published yet.</div>';
+  pageContent.innerHTML = form + `<div class="panel"><h3>All Academy Events (${(d.events || []).length})</h3><div class="event-card-list">${events}</div></div>`;
 }
 async function renderPayments() {
   const d=await api("/academy/payments");
@@ -403,23 +443,87 @@ async function renderNotices() {
 }
 async function renderResults() {
   const isStaff = currentUser.role === "admin" || currentUser.role === "coach";
-  const [assessments, results, students, leaderboard] = await Promise.all([
+  const isAdmin = currentUser.role === "admin";
+  const [assessments, results, students, rankings] = await Promise.all([
     api("/academy/assessments"), api("/academy/results"),
     isStaff ? getStudents() : Promise.resolve([]),
-    isStaff ? api("/academy/leaderboard") : Promise.resolve({ leaderboard: [] })
+    api("/academy/event-rankings")
   ]);
+  const eventOptions = ATHLETIC_EVENTS.filter(e => e.key !== "custom").map(e => `<option value="${e.key}" data-title="${e.title}" data-metric="${e.metric}" data-unit="${e.unit}" data-better="${e.better}">${e.title}</option>`).join("");
   let form = "";
   if (isStaff) {
-    form += `<div class="panel"><h3>Create test / assessment</h3><form data-form="assessment" class="form-grid"><label>Test title<input name="title" required></label><label>Sport<input name="sport"></label><label>Date<input name="date" type="date" required></label><label class="wide">Description<input name="description"></label><button class="primary wide" type="submit">Create test</button></form></div>`;
+    form += `<div class="panel"><h3>Add athletics / fitness event</h3><p class="muted">Create a new dated test. Every test date is kept separately so student performance history is preserved.</p><form data-form="assessment" class="form-grid">
+      <label class="wide">Select event<select name="eventKey" id="assessment-event">${eventOptions}<option value="custom" data-title="Custom Event" data-metric="score" data-unit="points" data-better="higher">+ Custom Event</option></select></label>
+      <label id="custom-event-label" hidden>Custom event name<input name="customEvent" maxlength="100" placeholder="Enter event name"></label>
+      <div id="custom-event-measure" class="form-grid wide" hidden><label>Measurement type<select name="customMetricType"><option value="time">Time</option><option value="distance">Distance</option><option value="reps">Repetitions</option><option value="score">Points / Score</option></select></label><label>Unit<input name="customUnit" value="points" maxlength="20"></label><label>Ranking rule<select name="customBetter"><option value="lower">Lower is better (fastest)</option><option value="higher">Higher is better</option></select></label></div>
+      <label>Test date<input name="date" type="date" required></label>
+      <label class="wide">Notes<input name="description" maxlength="2000" placeholder="Round, location or instructions"></label>
+      <input type="hidden" name="metricType" value="time"><input type="hidden" name="unit" value="sec"><input type="hidden" name="better" value="lower">
+      <button class="primary wide" type="submit">Add Event / Test</button></form></div>`;
     if (assessments.assessments.length) {
-      form += `<div class="panel"><h3>Add student result</h3><form data-form="result" class="form-grid"><label>Assessment<select name="assessmentId">${assessments.assessments.map(a => `<option value="${a._id}">${escapeHtml(a.title)}</option>`).join("")}</select></label><label>Student<select name="studentId">${studentOptions(students)}</select></label><label>Score<input name="score" type="number" min="0" required></label><label>Maximum score<input name="maxScore" type="number" min="1" value="100" required></label><label>Rank (optional)<input name="rank" type="number" min="1"></label><label>Note<input name="note"></label><button class="primary wide" type="submit">Save result</button></form></div>`;
+      form += `<div class="panel"><h3>Record student performance</h3><form data-form="result" class="form-grid">
+        <label>Event / Test<select name="assessmentId">${assessments.assessments.map(a => `<option value="${a._id}" data-unit="${escapeHtml(a.unit || "points")}" data-metric="${escapeHtml(a.metricType || "score")}">${escapeHtml(a.title)} • ${dateLabel(a.date)}</option>`).join("")}</select></label>
+        <label>Student<select name="studentId">${studentOptions(students)}</select></label>
+        <label class="wide">Performance value<input name="metricValue" type="number" min="0" step="any" required placeholder="e.g. 12.45"><small class="muted">Enter seconds for running, metres for jumps, or repetitions for fitness tests.</small></label>
+        <label>Maximum score (score events only)<input name="maxScore" type="number" min="1" value="100"></label>
+        <label>Rank (optional)<input name="rank" type="number" min="1"></label>
+        <label class="wide">Coach note<input name="note" maxlength="1000" placeholder="Technique, condition or remarks"></label>
+        <button class="primary wide" type="submit">Save Performance</button></form></div>`;
     }
   }
-  const resultRows = results.results.filter(r => isStaff || r.approved).map(r => `<tr><td>${escapeHtml(r.student?.name || "—")}</td><td>${escapeHtml(r.assessment?.title || "—")}</td><td>${r.score}/${r.maxScore}</td><td>${r.rank || "—"}</td><td>${r.approved ? "Published" : "Pending"}</td><td>${currentUser.role === "admin" && !r.approved ? `<button class="tiny-btn" data-action="approve-result" data-id="${r._id}">Approve</button>` : ""}</td></tr>`);
-  const tests = assessments.assessments.map(a => `<div class="notice"><strong>${escapeHtml(a.title)}</strong><small>${escapeHtml(a.sport)} • ${escapeHtml(a.date)}</small><p>${escapeHtml(a.description)}</p></div>`).join("") || "<div class=empty>No tests added</div>";
-  const leaderboardRows = (leaderboard.leaderboard || []).map(row => `<tr><td>#${row.rank}</td><td>${escapeHtml(row.name)}</td><td>${row.averagePercent}%</td><td>${row.tests}</td></tr>`);
-  const leaderboardHtml = isStaff ? `<div class="subheading">Top 10 overall leaderboard</div>${table(["Rank", "Student", "Average", "Tests"], leaderboardRows)}` : "";
-  pageContent.innerHTML = form + `<div class="panel"><h3>Tests & results</h3><div class="subheading">Scheduled tests</div>${tests}<div class="subheading">Student results</div>${table(["Student", "Test", "Score", "Rank", "Status", ""], resultRows)}${leaderboardHtml}</div>`;
+  const ordered = (results.results || []).filter(r => isStaff || r.approved).slice().sort((a,b) => String(a.assessment?.date || a.createdAt || "").localeCompare(String(b.assessment?.date || b.createdAt || "")));
+  const lastByEvent = new Map();
+  const progressGroups = new Map();
+  const resultRows = ordered.map(r => {
+    const assessment = r.assessment || {};
+    const value = Number(r.metricValue ?? r.score);
+    const metricType = assessment.metricType || "score";
+    const better = assessment.better || (metricType === "time" ? "lower" : "higher");
+    const unit = assessment.unit || (metricType === "time" ? "sec" : metricType === "distance" ? "m" : metricType === "reps" ? "reps" : "points");
+    const studentKey = r.student?._id || r.student?.studentId || r.student?.name || "student";
+    const key = studentKey + "|" + (assessment.eventKey || assessment.title || "event");
+    const previous = lastByEvent.get(key);
+    const progress = progressGroups.get(key) || {student:r.student?.name || "—",event:assessment.title || "—",first:value,latest:value,unit,better};
+    progress.latest = value; progressGroups.set(key, progress);
+    let improvement = "First record";
+    if (previous) {
+      const delta = better === "lower" ? previous.value - value : value - previous.value;
+      const pct = previous.value > 0 ? Math.abs(delta / previous.value * 100) : 0;
+      improvement = Math.abs(delta) < 0.000001 ? "No change" : (delta > 0 ? "Improved " : "Declined ") + Math.abs(delta).toFixed(2) + " " + unit + (pct ? " (" + pct.toFixed(1) + "%)" : "");
+    }
+    lastByEvent.set(key, {value, date:assessment.date});
+    return `<tr><td>${escapeHtml(r.student?.name || "—")}</td><td>${escapeHtml(assessment.title || "—")}</td><td>${dateLabel(assessment.date)}</td><td><b>${Number.isFinite(value) ? value : "—"} ${escapeHtml(unit)}</b></td><td>${escapeHtml(improvement)}</td><td>${r.approved ? "Published" : "Pending"}</td><td>${isAdmin && !r.approved ? `<button class="tiny-btn" data-action="approve-result" data-id="${r._id}">Approve</button>` : ""}</td></tr>`;
+  });
+  const progressRows = [...progressGroups.values()].map(p => {
+    const delta = p.better === "lower" ? p.first - p.latest : p.latest - p.first;
+    const pct = p.first > 0 ? Math.abs(delta / p.first * 100) : 0;
+    const label = Math.abs(delta) < 0.000001 ? "No change" : (delta > 0 ? "Improved " : "Declined ") + Math.abs(delta).toFixed(2) + " " + p.unit + (pct ? " (" + pct.toFixed(1) + "%)" : "");
+    return `<tr><td>${escapeHtml(p.student)}</td><td>${escapeHtml(p.event)}</td><td>${p.first} ${escapeHtml(p.unit)}</td><td>${p.latest} ${escapeHtml(p.unit)}</td><td class="${delta > 0 ? "progress-up" : delta < 0 ? "progress-down" : ""}">${escapeHtml(label)}</td></tr>`;
+  }).join("");
+  const tests = assessments.assessments.map(a => `<article class="event-card"><div class="event-card-head"><div><strong>${escapeHtml(a.title)}</strong><small>${escapeHtml(a.sport || "Athletics")} • ${dateLabel(a.date)} • ${escapeHtml(a.metricType || "score")} (${escapeHtml(a.unit || "points")})</small></div>${isAdmin ? `<button class="tiny-btn danger" data-action="delete-assessment" data-id="${a._id}">Delete</button>` : ""}</div><p>${escapeHtml(a.description || "Performance test")}</p></article>`).join("") || "<div class=empty>No active tests added</div>";
+  const rankingCards = (rankings.rankings || []).map(group => {
+    const rows = group.leaderboard.map(row => `<tr><td>#${row.rank}</td><td>${escapeHtml(row.name)}</td><td><b>${row.value} ${escapeHtml(group.unit)}</b></td><td>${row.attempts}</td></tr>`).join("");
+    return `<div class="ranking-card"><div class="ranking-card-head"><strong>${escapeHtml(group.title)}</strong><span>TOP 10</span></div>${table(["Rank","Student","Best performance","Tests"], rows)}</div>`;
+  }).join("") || '<div class="empty">Top 10 rankings will appear after approved results are added.</div>';
+  pageContent.innerHTML = form + `<div class="panel"><h3>All Events & Tests</h3><div class="event-card-list">${tests}</div></div>
+    <div class="panel"><h3>Top 10 — Every Event</h3><p class="muted">Running events rank by fastest time. Jumps and fitness events rank by highest distance, repetitions or hold time.</p><div class="ranking-card-list">${rankingCards}</div></div>
+    <div class="panel"><h3>Overall Improvement</h3><p class="muted">First recorded performance compared with the latest performance for each student and event.</p>${table(["Student","Event","First record","Latest record","Total improvement"], progressRows)}</div>
+    <div class="panel"><h3>Student Performance History</h3><p class="muted">Every saved test date stays in history. Each row compares the new performance with the previous record for the same student and event.</p>${table(["Student","Event","Date","Performance","Change from previous","Status",""], resultRows)}</div>`;
+  const eventSelect = $("#assessment-event");
+  const updateCustom = () => {
+    const option = eventSelect?.selectedOptions?.[0];
+    const custom = option?.value === "custom";
+    $("#custom-event-label")?.toggleAttribute("hidden", !custom);
+    $("#custom-event-measure")?.toggleAttribute("hidden", !custom);
+    const formEl = eventSelect?.closest("form");
+    if (formEl && option) {
+      formEl.elements.metricType.value = option.dataset.metric || "score";
+      formEl.elements.unit.value = option.dataset.unit || "points";
+      formEl.elements.better.value = option.dataset.better || "higher";
+    }
+  };
+  eventSelect?.addEventListener("change", updateCustom);
+  updateCustom();
 }
 async function renderReports() {
   const d=await api("/academy/reports/summary");

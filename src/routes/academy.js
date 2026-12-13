@@ -311,7 +311,7 @@ router.post("/notices", adminOnly, async (req, res) => {
 });
 // Academy events and programs.
 router.get("/events", async (_req, res) => {
-  const events = await Event.find({ active: true }).sort({ date: 1, createdAt: -1 }).limit(300).lean();
+  const events = await Event.find({ active: true }).sort({ date: 1, createdAt: -1 }).limit(500).lean();
   res.json({ events });
 });
 router.post("/events", adminOnly, async (req, res) => {
@@ -323,21 +323,46 @@ router.post("/events", adminOnly, async (req, res) => {
   await Notification.create({ audience: "all", title: "New academy event", body: `${event.title} — ${event.date}${event.time ? " at " + event.time : ""}. ${event.location || ""}`, type: "info" });
   res.status(201).json({ event });
 });
+// Soft-delete only the selected calendar event; existing results/history are untouched.
+router.delete("/events/:id", adminOnly, async (req, res) => {
+  if (!isId(req.params.id)) return res.status(400).json({ message: "Invalid event ID" });
+  const event = await Event.findOneAndUpdate({ _id: req.params.id, active: true }, { $set: { active: false } }, { new: true });
+  if (!event) return res.status(404).json({ message: "Event not found or already deleted" });
+  res.json({ success: true, eventId: event.id });
+});
 router.get("/assessments", async (_req, res) => {
-  const assessments = await Assessment.find().sort({ date: -1 }).limit(200).lean();
+  const assessments = await Assessment.find({ active: { $ne: false } }).sort({ date: -1, createdAt: -1 }).limit(500).lean();
   res.json({ assessments });
 });
 router.post("/assessments", staffOnly, async (req, res) => {
-  const { title, sport = "", date, description = "" } = req.body || {};
-  if (!String(title || "").trim() || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return res.status(400).json({ message: "Assessment title and valid date are required" });
-  const assessment = await Assessment.create({ title, sport, date, description, createdBy: idOf(req) });
+  const { title, sport = "Athletics", eventKey = "", metricType = "score", unit = "points", better = "higher", date, description = "" } = req.body || {};
+  if (!String(title || "").trim() || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return res.status(400).json({ message: "Event name and valid date are required" });
+  if (!["time", "distance", "reps", "score"].includes(metricType) || !["lower", "higher"].includes(better)) return res.status(400).json({ message: "Choose a valid performance measurement" });
+  const assessment = await Assessment.create({ title: String(title).trim(), sport, eventKey: String(eventKey || title).trim().toLowerCase(), metricType, unit, better, date, description, createdBy: idOf(req) });
   res.status(201).json({ assessment });
 });
+// Hide only the selected test from the active event list. Its saved performance history remains.
+router.delete("/assessments/:id", adminOnly, async (req, res) => {
+  if (!isId(req.params.id)) return res.status(400).json({ message: "Invalid test ID" });
+  const assessment = await Assessment.findOneAndUpdate({ _id: req.params.id, active: { $ne: false } }, { $set: { active: false } }, { new: true });
+  if (!assessment) return res.status(404).json({ message: "Test not found or already deleted" });
+  res.json({ success: true, assessmentId: assessment.id });
+});
 router.post("/results", staffOnly, async (req, res) => {
-  const { assessmentId, studentId, score, maxScore, rank = null, note = "" } = req.body || {};
-  if (!isId(assessmentId) || !isId(studentId) || Number(score) < 0 || Number(maxScore) <= 0 || Number(score) > Number(maxScore)) return res.status(400).json({ message: "Valid assessment, student and score are required" });
-  const result = await Result.findOneAndUpdate({ assessment: assessmentId, student: studentId }, { $set: { score: Number(score), maxScore: Number(maxScore), rank: rank ? Number(rank) : null, note, approved: req.user.role === "admin" } }, { upsert: true, new: true, runValidators: true });
-  await notifyUser(studentId, "Test result updated", "A test result has been added to your academy profile.", "info");
+  const { assessmentId, studentId, score, maxScore, metricValue, rank = null, note = "" } = req.body || {};
+  if (!isId(assessmentId) || !isId(studentId)) return res.status(400).json({ message: "Choose a valid event and student" });
+  const assessment = await Assessment.findOne({ _id: assessmentId, active: { $ne: false } }).lean();
+  if (!assessment) return res.status(404).json({ message: "Active event/test not found" });
+  const value = metricValue === undefined || metricValue === "" ? Number(score) : Number(metricValue);
+  if (!Number.isFinite(value) || value < 0) return res.status(400).json({ message: "Enter a valid performance value" });
+  const maximum = Number(maxScore || 100);
+  if (assessment.metricType === "score" && (!Number.isFinite(maximum) || maximum <= 0 || value > maximum)) return res.status(400).json({ message: "Score must be within the maximum score" });
+  const result = await Result.findOneAndUpdate(
+    { assessment: assessmentId, student: studentId },
+    { $set: { score: value, maxScore: assessment.metricType === "score" ? maximum : Math.max(value, 1), metricValue: value, rank: rank ? Number(rank) : null, note, approved: req.user.role === "admin" } },
+    { upsert: true, new: true, runValidators: true }
+  );
+  await notifyUser(studentId, "Performance updated", `Your ${assessment.title} performance has been saved.`, "info");
   res.json({ result });
 });
 router.get("/leaderboard", async (req, res) => {
@@ -361,8 +386,38 @@ router.get("/results", async (req, res) => {
     filter = { student: { $in: p?.parentStudentIds || [] } };
   }
   if (req.query.assessment && isId(req.query.assessment)) filter.assessment = req.query.assessment;
-  const results = await Result.find(filter).populate("student", "name studentId").populate("assessment", "title date").sort({ score: -1 }).limit(500).lean();
+  const results = await Result.find(filter).populate("student", "name studentId").populate("assessment", "title date eventKey metricType unit better").sort({ createdAt: 1 }).limit(2000).lean();
   res.json({ results });
+});
+router.get("/event-rankings", async (_req, res) => {
+  const rows = await Result.find({ approved: true })
+    .populate("student", "name studentId")
+    .populate("assessment", "title date eventKey metricType unit better")
+    .sort({ createdAt: 1 })
+    .limit(5000)
+    .lean();
+  const groups = new Map();
+  for (const row of rows) {
+    if (!row.student || !row.assessment) continue;
+    const a = row.assessment;
+    const eventKey = a.eventKey || String(a.title || "other").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    const metricType = a.metricType || "score";
+    const unit = a.unit || (metricType === "time" ? "sec" : metricType === "distance" ? "m" : metricType === "reps" ? "reps" : "points");
+    const value = Number(row.metricValue ?? row.score);
+    if (!Number.isFinite(value)) continue;
+    if (!groups.has(eventKey)) groups.set(eventKey, { eventKey, title: a.title, metricType, unit, better: a.better || (metricType === "time" ? "lower" : "higher"), students: new Map() });
+    const group = groups.get(eventKey);
+    const studentKey = String(row.student._id);
+    const previous = group.students.get(studentKey);
+    const isBetter = !previous || (group.better === "lower" ? value < previous.value : value > previous.value);
+    if (isBetter) group.students.set(studentKey, { value, name: row.student.name, studentId: row.student.studentId || "", date: a.date, attempts: (previous?.attempts || 0) + 1 });
+    else if (previous) previous.attempts += 1;
+  }
+  const rankings = [...groups.values()].map(group => {
+    const students = [...group.students.values()].sort((a, b) => group.better === "lower" ? a.value - b.value : b.value - a.value).slice(0, 10);
+    return { eventKey: group.eventKey, title: group.title, metricType: group.metricType, unit: group.unit, leaderboard: students.map((student, index) => ({ rank: index + 1, ...student })) };
+  }).sort((a, b) => a.title.localeCompare(b.title));
+  res.json({ rankings });
 });
 router.patch("/results/:id/approve", adminOnly, async (req, res) => {
   if (!isId(req.params.id)) return res.status(400).json({ message: "Invalid result ID" });
