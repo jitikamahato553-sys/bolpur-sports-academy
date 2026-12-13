@@ -197,7 +197,9 @@ pageContent.addEventListener("submit", async event => {
       await api("/academy/payments",{method:"POST",body:JSON.stringify(values)}); alert("Payment submitted for admin verification."); await renderFees();
     } else if(action==="settings") {
       await api("/academy/settings",{method:"PUT",body:JSON.stringify(values)}); alert("Settings saved."); await renderSettings();
-    } else if(action==="event") {\n      await api("/academy/events",{method:"POST",body:JSON.stringify(values)}); form.reset(); alert("Event published."); await renderEvents();\n    } else if(action==="notice") {
+    } else if(action==="event") {
+      await api("/academy/events",{method:"POST",body:JSON.stringify(values)}); form.reset(); alert("Event published."); await renderEvents();
+    } else if(action==="notice") {
       await api("/academy/notices",{method:"POST",body:JSON.stringify(values)}); form.reset(); await renderNotices();
     } else if(action==="assessment") {
       await api("/academy/assessments",{method:"POST",body:JSON.stringify(values)}); form.reset(); await renderResults();
