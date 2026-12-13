@@ -121,6 +121,8 @@ router.post("/attendance", staffOnly, async (req, res) => {
   if (!student) return res.status(404).json({ message: "Student not found" });
   const row = await Attendance.findOneAndUpdate({ student: studentId, date }, { $set: { status, batch: batch && isId(batch) ? batch : null, note, markedBy: idOf(req), method: "manual" } }, { upsert: true, new: true, runValidators: true });
   await notifyUser(studentId, "Attendance updated", `Your attendance for ${date} is marked ${status}.`, "attendance");
+  const guardians = await User.find({ role: "parent", parentStudentIds: studentId }).select("_id");
+  await Promise.all(guardians.map(parent => notifyUser(parent._id, "Child attendance updated", `Attendance for your child on ${date} is marked ${status}.`, "attendance")));
   res.json({ attendance: row });
 });
 router.post("/attendance/qr-session", staffOnly, async (req, res) => {
@@ -172,6 +174,7 @@ router.post("/fees/generate-month", adminOnly, async (req, res) => {
     catch (error) { if (error.code !== 11000) throw error; }
   }
   await Notification.create({ audience: "student", title: "Monthly fee generated", body: `Monthly fee for ${month}/${year} is now available. Please check your fee section.`, type: "fee" });
+  await Notification.create({ audience: "parent", title: "Monthly fee generated", body: `Monthly fee for ${month}/${year} is now available for your linked child. Please check the fee section.`, type: "fee" });
   res.json({ created, totalStudents: students.length });
 });
 router.post("/fees", adminOnly, async (req, res) => {
@@ -214,6 +217,8 @@ router.patch("/payments/:id/review", adminOnly, async (req, res) => {
     await fee.save();
   }
   await notifyUser(payment.student, payment.status === "approved" ? "Payment approved" : "Payment needs attention", payment.status === "approved" ? "Your fee payment has been verified and marked PAID." : `Your payment was not approved. ${payment.reviewNote}`, "payment");
+  const guardians = await User.find({ role: "parent", parentStudentIds: payment.student }).select("_id");
+  await Promise.all(guardians.map(parent => notifyUser(parent._id, payment.status === "approved" ? "Child fee paid" : "Child payment needs attention", payment.status === "approved" ? "Your child monthly fee payment was verified and marked PAID." : `Your child payment was not approved. ${payment.reviewNote}`, "payment")));
   res.json({ payment, fee });
 });
 
@@ -291,6 +296,7 @@ router.post("/notifications/:id/read", async (req, res) => {
 });
 
 router.get("/me", async (req, res) => {
+  if (req.user.role === "admin") return res.json({ user: { id: idOf(req), name: req.user.name || "Academy Admin", username: "admin", role: "admin", phone: "", batch: "", studentId: "" } });
   const user = await User.findById(idOf(req)).select("name username role phone batch studentId guardianName parentStudentIds");
   if (!user) return res.status(404).json({ message: "Profile not found" });
   if (req.user.role !== "parent") return res.json({ user: safeUser(user) });
