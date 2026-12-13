@@ -192,11 +192,15 @@ router.post("/payments", async (req, res) => {
   if (!isId(feeId) || !String(utr || "").trim()) return res.status(400).json({ message: "Fee and UTR/transaction reference are required" });
   const fee = await Fee.findById(feeId);
   if (!fee || !await canViewStudent(req, fee.student)) return res.status(404).json({ message: "Fee not found for your account" });
-  if (fee.status === "paid") return res.status(409).json({ message: "This fee is already marked paid" });
-  const pending = await Payment.findOne({ fee: feeId, status: "pending" });
-  if (pending) return res.status(409).json({ message: "A payment is already awaiting admin review" });
-  const payment = await Payment.create({ fee: feeId, student: fee.student, amount: fee.amount, utr, receiptUrl });
-  await Fee.updateOne({ _id: feeId }, { $set: { status: "pending" } });
+  const reservedFee = await Fee.findOneAndUpdate({ _id: feeId, status: "unpaid" }, { $set: { status: "pending" } }, { new: true });
+  if (!reservedFee) return res.status(409).json({ message: "This fee is already paid or has a payment awaiting review" });
+  let payment;
+  try {
+    payment = await Payment.create({ fee: feeId, student: fee.student, amount: fee.amount, utr, receiptUrl });
+  } catch (error) {
+    await Fee.updateOne({ _id: feeId, status: "pending" }, { $set: { status: "unpaid" } });
+    throw error;
+  }
   await Notification.create({ audience: "admin", title: "Payment submitted", body: `A payment of ₹${fee.amount} has been submitted for verification.`, type: "payment" });
   res.status(201).json({ payment: { id: payment.id, status: payment.status, amount: payment.amount } });
 });
@@ -206,13 +210,8 @@ router.get("/payments", adminOnly, async (_req, res) => {
 });
 router.patch("/payments/:id/review", adminOnly, async (req, res) => {
   if (!isId(req.params.id) || !["approved", "rejected"].includes(req.body?.status)) return res.status(400).json({ message: "Valid payment and review status required" });
-  const payment = await Payment.findOne({ _id: req.params.id, status: "pending" });
-  if (!payment) return res.status(404).json({ message: "Pending payment not found" });
-  payment.status = req.body.status;
-  payment.reviewedBy = idOf(req);
-  payment.reviewedAt = new Date();
-  payment.reviewNote = String(req.body.note || "").slice(0, 500);
-  await payment.save();
+  const payment = await Payment.findOneAndUpdate({ _id: req.params.id, status: "pending" }, { $set: { status: req.body.status, reviewedBy: idOf(req), reviewedAt: new Date(), reviewNote: String(req.body.note || "").slice(0, 500) } }, { new: true });
+  if (!payment) return res.status(404).json({ message: "Pending payment not found or already reviewed" });
   const fee = await Fee.findById(payment.fee);
   if (fee) {
     fee.status = payment.status === "approved" ? "paid" : "unpaid";
