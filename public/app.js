@@ -396,9 +396,10 @@ async function renderSettings() {
   $("#qr-upload-form").addEventListener("submit",async e=>{e.preventDefault();const fd=new FormData(e.target);try{await api("/academy/settings/payment-qr",{method:"POST",body:fd});alert("Payment QR uploaded.");await renderSettings();}catch(error){showError(error);}});
 }
 async function renderNotices() {
-  const d=await api("/academy/notices");
-  const form=currentUser.role==="admin"?`<div class="panel"><h3>Publish notice</h3><form data-form="notice" class="form-grid"><label>Title<input name="title" required></label><label>Audience<select name="audience"><option value="all">Everyone</option><option value="student">Students</option><option value="parent">Parents</option><option value="coach">Coaches</option></select></label><label class="wide">Message<textarea name="body" rows="4" required></textarea></label><button class="primary wide" type="submit">Publish notice</button></form></div>`:"";
-  pageContent.innerHTML=form+`<div class="panel"><h3>Academy notices</h3>${d.notices.map(n=>`<article class="notice"><div class="notice-head"><strong>${escapeHtml(n.title)}</strong><small>${dateLabel(n.createdAt)}</small></div><p>${escapeHtml(n.body)}</p></article>`).join("")||'<div class="empty">No notices published</div>'}</div>`;
+  const d = await api('/academy/notices');
+  const form = currentUser.role === 'admin' ? `<div class="panel"><h3>Publish notice</h3><form data-form="notice" class="form-grid"><label>Title<input name="title" required></label><label>Audience<select name="audience"><option value="all">Everyone</option><option value="student">Students</option><option value="parent">Parents</option><option value="coach">Coaches</option></select></label><label class="wide">Message<textarea name="body" rows="4" required></textarea></label><button class="primary wide" type="submit">Publish notice</button></form></div>` : '';
+  const cards = d.notices.map(n => `<article class="notice-card"><div class="notice-card-top"><span class="notice-symbol">!</span><small>${dateLabel(n.createdAt)}</small></div><strong>${escapeHtml(n.title)}</strong><p>${escapeHtml(n.body)}</p><span class="notice-card-foot">ACADEMY UPDATE <b>›</b></span></article>`).join('') || '<div class="empty">No notices published</div>';
+  pageContent.innerHTML = form + `<div class="panel"><h3>Academy notices</h3><div class="notice-card-list">${cards}</div></div>`;
 }
 async function renderResults() {
   const isStaff = currentUser.role === "admin" || currentUser.role === "coach";
@@ -425,8 +426,12 @@ async function renderReports() {
   pageContent.innerHTML=`<div class="panel"><h3>Reports & analytics</h3><p class="muted">Current reporting period: ${escapeHtml(d.from)} to ${escapeHtml(d.to)}</p><div class="stats-grid">${statCard("Active Students",d.activeStudents)}${statCard("Attendance Entries",(d.attendance||[]).reduce((s,x)=>s+x.count,0))}${statCard("Fee Records",(d.fees||[]).reduce((s,x)=>s+x.count,0))}${statCard("Payments",(d.payments||[]).reduce((s,x)=>s+x.count,0))}</div><h4>Attendance breakdown</h4>${table(["Status","Count"],(d.attendance||[]).map(x=>`<tr><td>${escapeHtml(x._id)}</td><td>${x.count}</td></tr>`))}<h4>Fee breakdown</h4>${table(["Status","Total","Records"],(d.fees||[]).map(x=>`<tr><td>${escapeHtml(x._id)}</td><td>${money(x.total)}</td><td>${x.count}</td></tr>`))}<h4>Payment breakdown</h4>${table(["Status","Total","Records"],(d.payments||[]).map(x=>`<tr><td>${escapeHtml(x._id)}</td><td>${money(x.total)}</td><td>${x.count}</td></tr>`))}</div>`;
 }
 async function renderNotifications() {
-  const d=await api("/academy/notifications");
-  pageContent.innerHTML=`<div class="panel"><h3>Notifications</h3>${d.notifications.map(n=>`<article class="notice ${n.readBy?.includes(currentUser.id)?"read":""}"><div class="notice-head"><strong>${escapeHtml(n.title)}</strong><small>${dateLabel(n.createdAt)}</small></div><p>${escapeHtml(n.body)}</p><button class="tiny-btn" data-action="read-notice" data-id="${n._id}">Mark read</button></article>`).join("")||'<div class="empty">No notifications yet</div>'}</div>`;
+  const d = await api('/academy/notifications');
+  const cards = d.notifications.map(n => {
+    const read = n.readBy?.includes(currentUser.id);
+    return `<article class="notice-card ${read ? 'read' : ''}"><div class="notice-card-top"><span class="notice-symbol">!</span><small>${dateLabel(n.createdAt)}</small></div><strong>${escapeHtml(n.title)}</strong><p>${escapeHtml(n.body)}</p><button class="notice-action" data-action="read-notice" data-id="${n._id}">${read ? 'Read' : 'Mark as read'} <span>›</span></button></article>`;
+  }).join('') || '<div class="empty">No notifications yet</div>';
+  pageContent.innerHTML = `<div class="panel"><h3>Notifications</h3><div class="notice-card-list">${cards}</div></div>`;
 }
 async function renderProfile() {
   const d=await api("/academy/me");
