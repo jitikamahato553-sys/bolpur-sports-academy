@@ -44,4 +44,15 @@ router.patch("/:id", async (req, res) => {
   res.json({ user });
 });
 
+
+router.patch("/:id/password", async (req, res) => {
+  if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return res.status(400).json({ message: "Invalid account ID" });
+  const password = String(req.body?.password || "");
+  if (password.length < 10) return res.status(400).json({ message: "New password must be at least 10 characters" });
+  const passwordHash = await bcrypt.hash(password, 12);
+  const user = await User.findByIdAndUpdate(req.params.id, { $set: { passwordHash } }, { new: true }).select("name username role");
+  if (!user) return res.status(404).json({ message: "Account not found" });
+  res.json({ message: "Password reset successfully", user });
+});
+
 module.exports = router;
