@@ -3,13 +3,14 @@ const loginView = $("#login-view");
 const appView = $("#app-view");
 const loginForm = $("#login-form");
 const loginMessage = $("#login-message");
-const staffTab = $("#staff-tab");
-const adminTab = $("#admin-tab");
 const staffFields = $("#staff-fields");
 const adminFields = $("#admin-fields");
 const pageContent = $("#page-content");
 const navList = $("#nav-list");
-let loginMode = "staff";
+const loginHeading = $("#login-heading");
+const loginDescription = $("#login-description");
+const isAdminPath = location.pathname.replace(/\\/+$/, "") === "/admin";
+let loginMode = isAdminPath ? "admin" : "staff";
 let currentUser = null;
 let activeSection = "dashboard";
 let cachedStudents = [];
@@ -42,14 +43,14 @@ function showError(error) { const box = $(".flash", pageContent); if (box) { box
 function setMode(mode) {
   loginMode = mode;
   const admin = mode === "admin";
-  staffFields.hidden = admin; adminFields.hidden = !admin;
-  staffTab.classList.toggle("active", !admin); adminTab.classList.toggle("active", admin);
-  staffTab.setAttribute("aria-pressed", String(!admin)); adminTab.setAttribute("aria-pressed", String(admin));
-  $("#submit-button").textContent = admin ? "Admin Sign in" : "Sign in";
+  staffFields.hidden = admin;
+  adminFields.hidden = !admin;
+  loginHeading.textContent = admin ? "Admin Login" : "Welcome back";
+  loginDescription.textContent = admin ? "Authorized academy administrators only." : "Coach, student and parent sign in.";
+  $("#submit-button").textContent = admin ? "Open Admin Dashboard" : "Sign in";
   loginMessage.textContent = "";
 }
-staffTab.addEventListener("click", () => setMode("staff"));
-adminTab.addEventListener("click", () => setMode("admin"));
+setMode(loginMode);
 
 loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
