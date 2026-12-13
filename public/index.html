@@ -6,6 +6,9 @@
   <meta name="theme-color" content="#103d2e">
   <meta name="description" content="Bolpur Sports Academy Management Portal">
   <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="stylesheet" href="/styles.css">
   <title>Bolpur Sports Academy</title>
 </head>
@@ -41,7 +44,7 @@
       <button class="logout-btn" id="logout-button" type="button">Sign out</button>
     </aside>
     <main class="main-area">
-      <header class="topbar"><button class="menu-toggle" id="menu-toggle" type="button" aria-label="Open menu">☰</button><div><p class="eyebrow">BOLPUR • BIRBHUM</p><h1 id="page-title">Dashboard</h1></div><div class="user-chip"><span class="user-dot"></span><span id="user-name">User</span></div></header>
+      <header class="topbar"><button class="menu-toggle" id="menu-toggle" type="button" aria-label="Open menu">☰</button><div><p class="eyebrow">BOLPUR • BIRBHUM</p><h1 id="page-title">Dashboard</h1></div><div class="topbar-actions"><button class="tiny-btn pwa-install" id="pwa-install" type="button" hidden>Install App</button><div class="user-chip"><span class="user-dot"></span><span id="user-name">User</span></div></div></header>
       <section class="content" id="page-content"><div class="loading">Loading academy portal…</div></section>
     </main>
     <nav class="mobile-dock" id="mobile-dock" aria-label="Mobile navigation" hidden></nav>

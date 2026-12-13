@@ -219,8 +219,19 @@ router.post("/attendance/qr-checkin", async (req, res) => {
   const student = await User.findOne({ _id: target, role: "student", active: true });
   if (!student) return res.status(403).json({ message: "Student account required" });
   const date = new Date().toISOString().slice(0, 10);
-  const row = await Attendance.findOneAndUpdate({ student: target, date }, { $setOnInsert: { status: "present", batch: session.batch, markedBy: "qr", method: "qr" } }, { upsert: true, new: true, runValidators: true });
-  res.json({ attendance: row, message: "Attendance recorded" });
+  const existing = await Attendance.findOne({ student: target, date }).select("_id").lean();
+  if (existing) return res.status(409).json({ message: "Attendance is already marked for this student today." });
+  let row;
+  try {
+    row = await Attendance.create({ student: target, date, status: "present", batch: session.batch, markedBy: "qr", method: "qr" });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ message: "Attendance is already marked for this student today." });
+    throw error;
+  }
+  await notifyUser(target, "QR attendance recorded", `Your attendance for ${date} was recorded by QR scan.`, "attendance");
+  const guardians = await User.find({ role: "parent", parentStudentIds: target }).select("_id");
+  await Promise.all(guardians.map(parent => notifyUser(parent._id, "Child checked in", `Your child checked in at Bolpur Sports Academy on ${date}.`, "attendance")));
+  res.status(201).json({ attendance: row, message: "Attendance recorded successfully." });
 });
 
 // Monthly fees and UPI/QR payment verification.
@@ -519,13 +530,23 @@ router.get("/reports/summary", adminOnly, async (req, res) => {
   const from = String(req.query.from || new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10));
   const to = String(req.query.to || new Date().toISOString().slice(0, 10));
   if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(from) || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(to) || from > to) return res.status(400).json({ message: "Choose a valid date range" });
-  const [attendance, fees, payments, students] = await Promise.all([
+  const fromPeriod = Number(from.slice(0, 4)) * 12 + Number(from.slice(5, 7));
+  const toPeriod = Number(to.slice(0, 4)) * 12 + Number(to.slice(5, 7));
+  const [attendance, fees, payments, students, assessments] = await Promise.all([
     Attendance.aggregate([{ $match: { date: { $gte: from, $lte: to } } }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
-    Fee.aggregate([{ $match: { year: { $gte: Number(from.slice(0, 4)), $lte: Number(to.slice(0, 4)) } } }, { $group: { _id: "$status", total: { $sum: "$amount" }, count: { $sum: 1 } } }]),
+    Fee.aggregate([{ $match: { $expr: { $and: [
+      { $gte: [{ $add: [{ $multiply: ["$year", 12] }, "$month"] }, fromPeriod] },
+      { $lte: [{ $add: [{ $multiply: ["$year", 12] }, "$month"] }, toPeriod] }
+    ] } } }, { $group: { _id: "$status", total: { $sum: "$amount" }, count: { $sum: 1 } } }]),
     Payment.aggregate([{ $match: { createdAt: { $gte: new Date(from), $lte: new Date(to + "T23:59:59.999Z") } } }, { $group: { _id: "$status", total: { $sum: "$amount" }, count: { $sum: 1 } } }]),
-    User.countDocuments({ role: "student", active: true })
+    User.countDocuments({ role: "student", active: true }),
+    Assessment.find({ date: { $gte: from, $lte: to } }).select("_id").lean()
   ]);
-  res.json({ from, to, activeStudents: students, attendance, fees, payments });
+  const performance = assessments.length ? await Result.find({ assessment: { $in: assessments.map(a => a._id) } })
+    .populate("student", "name studentId")
+    .populate("assessment", "title date metricType unit better")
+    .sort({ createdAt: 1 }).limit(3000).lean() : [];
+  res.json({ from, to, activeStudents: students, attendance, fees, payments, performance });
 });
 
 
