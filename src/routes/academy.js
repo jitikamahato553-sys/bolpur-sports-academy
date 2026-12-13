@@ -300,14 +300,19 @@ router.patch("/results/:id/approve", adminOnly, async (req, res) => {
 
 // In-app notifications, including fee/payment events.
 router.get("/notifications", async (req, res) => {
-  const rows = await Notification.find({ $or: [{ recipient: idOf(req) }, { recipient: null, audience: { $in: ["all", req.user.role] } }] }).sort({ createdAt: -1 }).limit(100).lean();
+  const clauses = [{ recipient: null, audience: { $in: ["all", req.user.role] } }];
+  if (isId(idOf(req))) clauses.unshift({ recipient: idOf(req) });
+  const rows = await Notification.find({ $or: clauses }).sort({ createdAt: -1 }).limit(100).lean();
   res.json({ notifications: rows });
 });
 router.post("/notifications/:id/read", async (req, res) => {
   if (!isId(req.params.id)) return res.status(400).json({ message: "Invalid notification ID" });
-  const row = await Notification.findOne({ _id: req.params.id, $or: [{ recipient: idOf(req) }, { recipient: null, audience: { $in: ["all", req.user.role] } }] });
+  const clauses = [{ recipient: null, audience: { $in: ["all", req.user.role] } }];
+  if (isId(idOf(req))) clauses.unshift({ recipient: idOf(req) });
+  const row = await Notification.findOne({ _id: req.params.id, $or: clauses });
   if (!row) return res.status(404).json({ message: "Notification not found" });
-  if (!row.readBy.includes(String(idOf(req)))) row.readBy.push(String(idOf(req)));
+  const readerId = String(idOf(req));
+  if (!row.readBy.includes(readerId)) row.readBy.push(readerId);
   await row.save();
   res.json({ ok: true });
 });
