@@ -28,11 +28,11 @@ function escapeHtml(value) {
 }
 function money(value) { return "₹" + Number(value || 0).toLocaleString("en-IN"); }
 function dateLabel(value) { return value ? new Date(value).toLocaleDateString("en-IN") : "—"; }
-function token() { return sessionStorage.getItem("bsa_token") || ""; }
+function token() { return ""; }
 async function api(path, options = {}) {
-  const headers = { Authorization: "Bearer " + token(), ...(options.headers || {}) };
+  const headers = { ...(options.headers || {}) };
   if (options.body && !(options.body instanceof FormData)) headers["Content-Type"] = "application/json";
-  const response = await fetch("/api" + path, { ...options, headers });
+  const response = await fetch("/api" + path, { ...options, headers, credentials: "same-origin" });
   const data = await response.json().catch(() => ({}));
   if (response.status === 401) { logout(); throw new Error("Session expired. Please sign in again."); }
   if (!response.ok) throw new Error(data.message || "Request failed");
@@ -60,14 +60,13 @@ loginForm.addEventListener("submit", async (event) => {
     : { username: loginForm.username.value.trim(), password: loginForm.password.value };
   try {
     const data = await fetch("/api" + endpoint, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body) }).then(async r => { const d=await r.json(); if(!r.ok) throw new Error(d.message || "Login failed"); return d; });
-    sessionStorage.setItem("bsa_token", data.token);
     currentUser = data.user;
     await openPortal();
   } catch (error) { loginMessage.textContent = error.message; loginMessage.style.color = "#a33c31"; }
 });
 
 function logout() {
-  sessionStorage.removeItem("bsa_token");
+  fetch("/api/auth/logout",{method:"POST",credentials:"same-origin"}).catch(()=>{});
   currentUser = null;
   appView.hidden = true; loginView.hidden = false;
   pageContent.innerHTML = "";
@@ -297,6 +296,6 @@ async function renderProfile() {
   pageContent.innerHTML=`<div class="panel profile-card"><div class="profile-avatar">${escapeHtml((d.user.name||"B").slice(0,1).toUpperCase())}</div><h2>${escapeHtml(d.user.name)}</h2><span class="role-pill">${escapeHtml(d.user.role.toUpperCase())}</span><div class="profile-lines"><p><b>Username:</b> ${escapeHtml(d.user.username)}</p><p><b>Mobile:</b> ${escapeHtml(d.user.phone||"—")}</p><p><b>Student ID:</b> ${escapeHtml(d.user.studentId||"—")}</p><p><b>Batch:</b> ${escapeHtml(d.user.batch||"—")}</p></div>${(d.children||[]).map(c=>`<div class="notice"><b>Child:</b> ${escapeHtml(c.name)} • ${escapeHtml(c.studentId||"")}</div>`).join("")}</div>`;
 }
 
-if (token()) openPortal().catch(error=>{console.error(error);logout();});
+openPortal().catch(()=>logout());
 const qrCode = new URLSearchParams(location.search).get("attendance");
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/service-worker.js").catch(()=>{});
