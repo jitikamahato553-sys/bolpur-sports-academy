@@ -92,6 +92,7 @@ async function openPortal() {
   loginView.hidden = true; appView.hidden = false;
   $("#user-name").textContent = currentUser.name || "Academy User";
   navList.innerHTML = (menus[currentUser.role] || menus.student).map(([key,label]) => `<button type="button" class="nav-link" data-section="${key}"><span class="nav-mark"></span>${label}</button>`).join("");
+  renderMobileDock();
   await loadSection("dashboard");
   if (qrCode && ["student", "parent"].includes(currentUser.role)) {
     try {
@@ -109,6 +110,40 @@ navList.addEventListener("click", event => {
   const button = event.target.closest("[data-section]");
   if (button) loadSection(button.dataset.section);
 });
+function renderMobileDock() {
+  const dock = document.getElementById('mobile-dock');
+  const submenu = document.getElementById('mobile-submenu');
+  if (!dock || !submenu) return;
+  const role = currentUser?.role || 'student';
+  const groups = role === 'admin' ? [
+    {key:'home',label:'Home',icon:'⌂',section:'dashboard'},
+    {key:'academy',label:'Academy',icon:'♜',items:[['accounts','Login Accounts'],['students','Students'],['attendance','Attendance'],['events','Events'],['notices','Notices'],['results','Tests & Results']]},
+    {key:'payments',label:'Payments',icon:'₹',items:[['fees','Monthly Fees'],['payments','Payment Approval'],['settings','Payment QR & Settings']]},
+    {key:'more',label:'More',icon:'•••',items:[['reports','Reports'],['notifications','Notifications']]}
+  ] : role === 'coach' ? [
+    {key:'home',label:'Home',icon:'⌂',section:'dashboard'},
+    {key:'academy',label:'Academy',icon:'♜',items:[['students','Students'],['batches','Batches'],['attendance','Attendance'],['results','Tests & Results'],['notices','Notices']]},
+    {key:'payments',label:'Payments',icon:'₹',items:[['fees','Fees']]},
+    {key:'more',label:'More',icon:'•••',items:[['notifications','Notifications']]}
+  ] : [
+    {key:'home',label:'Home',icon:'⌂',section:'dashboard'},
+    {key:'attendance',label:'Attendance',icon:'▦',section:'attendance'},
+    {key:'payments',label:'Payments',icon:'₹',section:'fees'},
+    {key:'more',label:'More',icon:'•••',items:[['notices','Notices'],['results','Results'],['notifications','Notifications'],['profile','My Profile']]}
+  ];
+  dock.hidden = false;
+  dock.innerHTML = groups.map(g => '<button type="button" class="dock-item" data-dock="'+g.key+'"><span class="dock-icon">'+g.icon+'</span><span>'+g.label+'</span></button>').join('');
+  dock.onclick = event => {
+    const button = event.target.closest('[data-dock]'); if (!button) return;
+    const group = groups.find(g => g.key === button.dataset.dock); if (!group) return;
+    dock.querySelectorAll('.dock-item').forEach(b => b.classList.toggle('active', b === button));
+    if (group.section) { submenu.hidden = true; loadSection(group.section); return; }
+    submenu.innerHTML = '<div class="submenu-head"><strong>'+group.label+'</strong><button type="button" class="submenu-close">×</button></div><div class="submenu-grid">'+group.items.map(item => '<button type="button" class="submenu-link" data-section="'+item[0]+'">'+item[1]+'<span>›</span></button>').join('')+'</div>';
+    submenu.hidden = false;
+    submenu.querySelector('.submenu-close').onclick = () => submenu.hidden = true;
+    submenu.querySelectorAll('[data-section]').forEach(item => item.onclick = () => { submenu.hidden = true; loadSection(item.dataset.section); });
+  };
+}
 function navActive(section) {
   navList.querySelectorAll(".nav-link").forEach(el => el.classList.toggle("selected", el.dataset.section === section));
 }
@@ -116,6 +151,7 @@ async function loadSection(section) {
   activeSection = section; navActive(section);
   $("#page-title").textContent = titles[section] || "Academy";
   $("#sidebar").classList.remove("open");
+  if ($("#mobile-submenu")) $("#mobile-submenu").hidden = true;
   pageContent.innerHTML = '<div class="loading">Loading…</div>';
   try {
     const renderers = {dashboard:renderDashboard,accounts:renderAccounts,students:renderStudents,attendance:renderAttendance,fees:renderFees,payments:renderPayments,events:renderEvents,settings:renderSettings,notices:renderNotices,results:renderResults,reports:renderReports,notifications:renderNotifications,profile:renderProfile};
