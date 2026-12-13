@@ -49,7 +49,7 @@ router.post("/", async (req, res) => {
     const user = await User.create({
       name, username: accountUsername, passwordHash, role, phone, batch,
       studentId: role === "student" ? generatedStudentId : studentId,
-      guardianName, fatherName, motherName, guardianWhatsApp, gender, dateOfBirth, address,
+      guardianName: guardianName || fatherName || motherName, fatherName, motherName, guardianWhatsApp, gender, dateOfBirth, address,
       parentStudentIds: role === "parent" ? linkedStudents.map(student => student._id) : []
     });
     res.status(201).json({ user: { id: user.id, name: user.name, username: user.username, studentId: user.studentId || "", role: user.role } });
