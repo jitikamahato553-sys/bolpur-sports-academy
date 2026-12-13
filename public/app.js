@@ -211,13 +211,30 @@ function studentOptions(students) { return students.map(s=>`<option value="${s._
 function batchOptions(batches) { return batches.map(b=>`<option value="${b._id}">${escapeHtml(b.name)}</option>`).join(""); }
 async function renderAccounts() {
   const [people,students]=await Promise.all([api("/people"),getStudents()]);
-  const rows=people.users.map(u=>`<tr><td>${escapeHtml(u.name)}</td><td>${escapeHtml(u.username)}</td><td>${escapeHtml(u.role)}</td><td>${escapeHtml(u.phone||"—")}</td><td>${u.active?"Active":"Inactive"}</td><td><button class="tiny-btn" data-action="reset-password" data-id="${u._id}">Reset password</button></td></tr>`);
+  const rows=people.users.map(u=>`<tr><td>${escapeHtml(u.name)}</td><td>${escapeHtml(u.role==="student"?(u.studentId||u.username):u.username)}</td><td>${escapeHtml(u.role)}</td><td>${escapeHtml(u.phone||"—")}</td><td>${u.active?"Active":"Inactive"}</td><td><button class="tiny-btn" data-action="reset-password" data-id="${u._id}">Reset password</button></td></tr>`);
   pageContent.innerHTML=`<div class="panel"><h3>Create login account</h3><form data-form="account" class="form-grid">
-    <label>Full name<input name="name" required></label><label>Username / Student ID<input name="username" required></label><label>Temporary password (10+ characters)<input name="password" type="password" minlength="10" required></label>
-    <label>Account type<select name="role"><option value="student">Student</option><option value="coach">Coach</option><option value="parent">Parent / Guardian</option></select></label>
-    <label>Mobile number<input name="phone"></label><label>Student ID (optional)<input name="studentId"></label><label>Guardian name<input name="guardianName"></label>
-    <label class="wide">Linked Student ID / username (parent accounts only, comma separated)<input name="parentStudentIds" placeholder="Paste student account IDs"></label>
-    <button type="submit" class="primary wide">Save</button></form></div><div class="panel"><h3>All accounts (${people.users.length})</h3>${table(["Name","Username","Role","Mobile","Status",""],rows)}</div>`;
+    <label>Full name<input name="name" required></label>
+    <label>Account type<select name="role" id="account-role"><option value="student">Student</option><option value="coach">Coach</option><option value="parent">Parent / Guardian</option></select></label>
+    <label id="account-username-field" hidden>Username (coach/parent)<input name="username" placeholder="Enter login username"></label>
+    <label>Temporary password (10+ characters)<input name="password" type="password" minlength="10" required></label>
+    <label>Mobile number<input name="phone"></label><label>Guardian name<input name="guardianName"></label>
+    <label class="wide" id="account-parent-links" hidden>Linked Student ID / username (parent only)<input name="parentStudentIds" placeholder="Paste student ID"></label>
+    <p class="hint wide" id="student-id-help">Student ID will be generated automatically after saving, in the format BSA-X7K-0041.</p>
+    <button type="submit" class="primary wide">Save</button></form></div><div class="panel"><h3>All accounts (${people.users.length})</h3>${table(["Name","Login ID","Role","Mobile","Status",""],rows)}</div>`;
+  const roleSelect=document.getElementById("account-role");
+  const usernameField=document.getElementById("account-username-field");
+  const parentLinks=document.getElementById("account-parent-links");
+  const studentHelp=document.getElementById("student-id-help");
+  const updateAccountFields=()=>{
+    const role=roleSelect.value;
+    usernameField.hidden=role==="student";
+    usernameField.querySelector("input").required=role!=="student";
+    parentLinks.hidden=role!=="parent";
+    parentLinks.querySelector("input").required=role==="parent";
+    studentHelp.hidden=role!=="student";
+  };
+  roleSelect.addEventListener("change",updateAccountFields);
+  updateAccountFields();
 }
 async function renderStudents() {
   const students=await getStudents();
