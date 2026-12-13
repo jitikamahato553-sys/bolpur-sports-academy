@@ -185,7 +185,7 @@ async function renderAccounts() {
     <label>Full name<input name="name" required></label><label>Username / Student ID<input name="username" required></label><label>Temporary password (10+ characters)<input name="password" type="password" minlength="10" required></label>
     <label>Account type<select name="role"><option value="student">Student</option><option value="coach">Coach</option><option value="parent">Parent / Guardian</option></select></label>
     <label>Mobile number<input name="phone"></label><label>Student ID (optional)<input name="studentId"></label><label>Guardian name<input name="guardianName"></label>
-    <label class="wide">Parent linked Student IDs (parent accounts only, comma separated Mongo IDs)<input name="parentStudentIds" placeholder="Paste student account IDs"></label>
+    <label class="wide">Linked Student ID / username (parent accounts only, comma separated)<input name="parentStudentIds" placeholder="Paste student account IDs"></label>
     <button type="submit" class="primary wide">Save</button></form></div><div class="panel"><h3>All accounts (${people.users.length})</h3>${table(["Name","Username","Role","Mobile","Status"],rows)}</div>`;
 }
 async function renderStudents() {
