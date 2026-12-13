@@ -315,7 +315,7 @@ pageContent.addEventListener("submit", async event => {
       }
       if (!Number.isFinite(values.metricValue) || values.metricValue < 0) throw new Error("Enter a valid performance value.");
       await api("/academy/results/self",{method:"POST",body:JSON.stringify({assessmentId:values.assessmentId,metricValue:values.metricValue})});
-      form.reset(); alert("Your performance was submitted. It will enter Top 10 after admin approval."); await renderResults();
+      form.reset(); alert("Your performance has been submitted and the leaderboard is updated. You cannot submit again for this event."); await renderResults();
     }
   } catch(error){showError(error);}
   finally {if(button){button.disabled=false;button.textContent="Save";}}
@@ -473,16 +473,18 @@ async function renderNotices() {
   pageContent.innerHTML = form + `<div class="panel"><h3>Academy notices</h3><div class="notice-card-list">${cards}</div></div>`;
 }
 
-async function renderStudentEvents(published, rankings) {
+async function renderStudentEvents(published, rankings, results = []) {
   const selectedId = new URLSearchParams(location.search).get("event");
   const selected = published.find(a => a._id === selectedId) || null;
-  const eventCards = published.map(a => `<button type="button" class="event-card student-event-choice" data-action="choose-student-event" data-id="${a._id}"><div class="event-card-head"><strong>${escapeHtml(a.title)}</strong><span>›</span></div><small>${dateLabel(a.date)} • ${escapeHtml(a.metricType || "score")} • ${escapeHtml(a.unit || "points")}</small><span class="event-choice-cta">Open Event &amp; Submit Result</span></button>`).join("") || '<div class="empty">এখনও Admin কোনো Event চালু করেননি। চালু হলে এখানে দেখা যাবে।</div>';
+  const submissionFor = assessmentId => results.find(r => String(r.assessment?._id || r.assessment) === String(assessmentId));
+  const mySubmission = selected ? submissionFor(selected._id) : null;
+  const eventCards = published.map(a => { const submitted = submissionFor(a._id); return `<button type="button" class="event-card student-event-choice" data-action="choose-student-event" data-id="${a._id}"><div class="event-card-head"><strong>${escapeHtml(a.title)}</strong><span>${submitted ? "✓ Submitted" : "›"}</span></div><small>${dateLabel(a.date)} • ${escapeHtml(a.metricType || "score")} • ${escapeHtml(a.unit || "points")}</small><span class="event-choice-cta">${submitted ? "View Your Result &amp; Leaderboard" : "Open Event &amp; Submit Result"}</span></button>`; }).join("") || '<div class="empty">এখনও Admin কোনো Event চালু করেননি। চালু হলে এখানে দেখা যাবে।</div>';
   const ranking = selected ? rankings.find(g => g.eventKey === (selected.eventKey || selected.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")) || g.title === selected.title) : null;
   const leaderboardRows = ranking?.leaderboard?.map(row => `<tr><td>#${row.rank}</td><td>${escapeHtml(row.name)}</td><td><b>${escapeHtml(performanceLabel(row.value, ranking.metricType, ranking.unit))}</b></td></tr>`).join("") || "";
-  const eventForm = selected ? `<div class="panel" id="selected-event-panel"><button type="button" class="tiny-btn" data-action="back-student-events">← All Events</button><h3>${escapeHtml(selected.title)}</h3><p class="muted">নিজের পারফরম্যান্স লিখে জমা দাও।</p><form data-form="student-result" class="form-grid">
+  const eventForm = selected ? `<div class="panel" id="selected-event-panel"><button type="button" class="tiny-btn" data-action="back-student-events">← All Events</button><h3>${escapeHtml(selected.title)}</h3><p class="muted">${mySubmission ? "এই Event-এ তুমি ইতিমধ্যে একবার Submit করেছ।" : "নিজের পারফরম্যান্স একবারই জমা দিতে পারবে। Submit করলেই Leaderboard আপডেট হবে।"}</p>${mySubmission ? `<div class="notice"><strong>তোমার জমা দেওয়া ফল:</strong> ${escapeHtml(performanceLabel(Number(mySubmission.metricValue ?? mySubmission.score), selected.metricType || "score", selected.unit || "points"))}</div>` : `<form data-form="student-result" class="form-grid">
     <input type="hidden" name="assessmentId" value="${selected._id}">
     <label class="wide" id="student-performance-label">Your performance (${escapeHtml(selected.unit || "points")})<input name="metricValue" id="student-performance-value" type="text" inputmode="decimal" required placeholder="${selected.metricType === "time" && selected.unit === "sec" ? "যেমন 6:25" : "নিজের ফল লিখুন"}"><small class="muted" id="student-performance-hint">${selected.metricType === "time" && selected.unit === "sec" ? "সময় মিনিট:সেকেন্ড হিসেবে লিখুন, যেমন 6:25।" : "নিজের পারফরম্যান্সের মান লিখুন।"}</small></label>
-    <button class="primary wide" type="submit">Submit Result</button></form><p class="hint">Admin অনুমোদন করার পর ফল Top 10-এ দেখা যাবে।</p></div>
+    <button class="primary wide" type="submit">Submit Result</button></form>`}</div>
     <div class="panel" id="event-top10"><div class="ranking-card-head"><strong>${escapeHtml(selected.title)} — Top 10</strong><span>BSA 🏆</span></div>${table(["Rank","Student","Best Performance"], leaderboardRows, "এই Event-এর Top 10 এখনো তৈরি হয়নি। Admin অনুমোদিত ফল যোগ হলে এখানে দেখা যাবে।")}</div>` : "";
   pageContent.innerHTML = `<div class="panel"><div class="side-brand"><div class="crest">BSA</div><div><strong>Bolpur Sports Academy</strong><small>EVENTS &amp; PERFORMANCE</small></div></div><h3>আমার Event</h3><p class="muted">Admin যে Event চালু করবেন, শুধু সেই Event-গুলো এখানে দেখাবে। Event-এ ক্লিক করে নিজের Result জমা দাও এবং সেই Event-এর Top 10 দেখো।</p><div class="event-card-list">${eventCards}</div></div>${eventForm}${selected ? '<div class="event-footer"><span class="crest">BSA</span><strong>Bolpur Sports Academy</strong><button type="button" class="tiny-btn" data-action="scroll-event-top">🏆 Top 10</button></div>' : ""}`;
 }
@@ -491,13 +493,13 @@ async function renderResults() {
   const isStaff = currentUser.role === "admin" || currentUser.role === "coach";
   const isAdmin = currentUser.role === "admin";
   const [assessments, results, students, rankings] = await Promise.all([
-    api("/academy/assessments"), isStaff || currentUser.role === "parent" ? api("/academy/results") : Promise.resolve({results:[]}),
+    api("/academy/assessments"), api("/academy/results"),
     isStaff ? getStudents() : Promise.resolve([]), api("/academy/event-rankings")
   ]);
-  if (currentUser.role === "student") { return renderStudentEvents(assessments.assessments || [], rankings.rankings || []); }
+  if (currentUser.role === "student") { return renderStudentEvents(assessments.assessments || [], rankings.rankings || [], results.results || []); }
   const eventOptions = ATHLETIC_EVENTS.filter(e => e.key !== "custom").map(e => `<option value="${e.key}" data-title="${e.title}" data-metric="${e.metric}" data-unit="${e.unit}" data-better="${e.better}">${e.title}</option>`).join("");
   let form = "";
-  if (isStaff) {
+  if (isAdmin) {
     form += `<div class="panel"><h3>Add athletics / fitness event</h3><p class="muted">Create a new dated test. Every test date is kept separately so student performance history is preserved.</p><form data-form="assessment" class="form-grid">
       <label class="wide">Select event<select name="eventKey" id="assessment-event">${eventOptions}<option value="custom" data-title="Custom Event" data-metric="score" data-unit="points" data-better="higher">+ Custom Event</option></select></label>
       <label id="custom-event-label" hidden>Custom event name<input name="customEvent" maxlength="100" placeholder="Enter event name"></label>
@@ -506,16 +508,7 @@ async function renderResults() {
       <label class="wide">Notes<input name="description" maxlength="2000" placeholder="Round, location or instructions"></label>
       <input type="hidden" name="metricType" value="time"><input type="hidden" name="unit" value="sec"><input type="hidden" name="better" value="lower">
       <button class="primary wide" type="submit">Add Event / Test</button></form></div>`;
-    if (assessments.assessments.length) {
-      form += `<div class="panel"><h3>Record student performance</h3><form data-form="result" class="form-grid">
-        <label>Event / Test<select name="assessmentId">${assessments.assessments.map(a => `<option value="${a._id}" data-unit="${escapeHtml(a.unit || "points")}" data-metric="${escapeHtml(a.metricType || "score")}">${escapeHtml(a.title)} • ${dateLabel(a.date)}</option>`).join("")}</select></label>
-        <label>Student<select name="studentId">${studentOptions(students)}</select></label>
-        <label class="wide">Performance value<input name="metricValue" type="number" min="0" step="any" required placeholder="e.g. 12.45"><small class="muted">Enter seconds for running, metres for jumps, or repetitions for fitness tests.</small></label>
-        <label>Maximum score (score events only)<input name="maxScore" type="number" min="1" value="100"></label>
-        <label>Rank (optional)<input name="rank" type="number" min="1"></label>
-        <label class="wide">Coach note<input name="note" maxlength="1000" placeholder="Technique, condition or remarks"></label>
-        <button class="primary wide" type="submit">Save Performance</button></form></div>`;
-    }
+
   } else if (currentUser.role === "student" && assessments.assessments.length) {
     form += `<div class="panel"><h3>Submit Your Event Performance</h3><p class="muted">Choose an event published by the academy and enter your own result. Time events accept seconds or minutes:seconds (example: 6:25).</p><form data-form="student-result" class="form-grid">
       <label class="wide">Available event<select name="assessmentId" id="student-assessment">${assessments.assessments.map(a => `<option value="${a._id}" data-metric="${escapeHtml(a.metricType || "score")}" data-unit="${escapeHtml(a.unit || "points")}" data-title="${escapeHtml(a.title)}">${escapeHtml(a.title)} • ${dateLabel(a.date)}</option>`).join("")}</select></label>
