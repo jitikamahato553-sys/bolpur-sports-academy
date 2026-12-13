@@ -195,8 +195,9 @@ async function loadSection(section) {
 }
 function statCard(label,value,sub="") { return `<article class="stat-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><small>${escapeHtml(sub)}</small></article>`; }
 function table(headers, rows, empty="No records found") {
-  if (!rows.length) return `<div class="empty">${escapeHtml(empty)}</div>`;
-  return `<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${escapeHtml(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+  const body = Array.isArray(rows) ? rows.join("") : typeof rows === "string" ? rows : "";
+  if (!body.trim()) return `<div class="empty">${escapeHtml(empty)}</div>`;
+  return `<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${escapeHtml(h)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 async function renderDashboard() {
   const d = await api("/academy/dashboard");
